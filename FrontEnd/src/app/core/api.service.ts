@@ -3,8 +3,18 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Observable, tap } from 'rxjs';
 import {
-  BaoCao, DangNhapRequest, DangNhapResponse, GoiYResponse, KetQuaPhanTrang,
-  NguoiDung, NhiemVuChiTiet, NhiemVuLoc, NhiemVuTomTat, TaoNhiemVuRequest, TienDo,
+  BaoCao,
+  DangNhapRequest,
+  DangNhapResponse,
+  GoiYResponse,
+  KetQuaPhanTrang,
+  NguoiDung,
+  NhiemVuChiTiet,
+  NhiemVuLoc,
+  NhiemVuTomTat,
+  TaoNhiemVuRequest,
+  TepDinhKem,
+  TienDo,
   VAI_TRO_GIAO_VIEC,
 } from './models';
 
@@ -141,6 +151,27 @@ export class NhiemVuService {
     assigneeId: number;
   }): Observable<NhiemVuChiTiet> {
     return this.http.post<NhiemVuChiTiet>(`${API}/nhiem-vu/${id}/giao-tiep-xuong`, than);
+  }
+
+  /** Tải một tệp lên, gắn vào nhiệm vụ. Gửi multipart, trường tên "tep". */
+  taiLenTep(taskId: number, tep: File): Observable<TepDinhKem> {
+    const than = new FormData();
+    than.append('tep', tep, tep.name);
+    return this.http.post<TepDinhKem>(`${API}/nhiem-vu/${taskId}/tep`, than);
+  }
+
+  /**
+   * Tải tệp về dưới dạng blob.
+   *
+   * Không dùng thẻ <a href> trỏ thẳng vào API được: token nằm ở header Authorization do
+   * interceptor gắn vào, mà trình duyệt điều hướng thì không mang header đó theo.
+   */
+  taiVeTep(id: number): Observable<Blob> {
+    return this.http.get(`${API}/tep/${id}`, { responseType: 'blob' });
+  }
+
+  xoaTep(id: number): Observable<void> {
+    return this.http.delete<void>(`${API}/tep/${id}`);
   }
 
   xoa(id: number): Observable<void> {

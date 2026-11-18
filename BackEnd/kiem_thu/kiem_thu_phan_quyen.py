@@ -5,7 +5,7 @@ Bộ này CÓ ghi dữ liệu (tạo nhiệm vụ, duyệt báo cáo) — chạy
 """
 import sys
 
-from chung import cho_api, dang_nhap, goi, loi
+from chung import cho_api, dang_nhap, goi, goi_tep, loi, tai_tep_ve
 
 KET_QUA: list[tuple[bool, str, str]] = []
 
@@ -410,6 +410,109 @@ if _c:
         kiem("I  huỷ cha -> con đang tạm dừng cũng bị huỷ theo",
              st == 200 and b.get("tenTrangThai") == "Đã huỷ",
              b.get("tenTrangThai") if st == 200 else f"HTTP {st}")
+
+# ---------------------------------------------------------------------------
+# J. Sửa và xoá nhiệm vụ — ranh giới theo trạng thái và theo người
+# ---------------------------------------------------------------------------
+# Hai chức năng này có ở backend từ đầu nhưng GIAO DIỆN chưa bao giờ gọi tới, nên không ai phát
+# hiện là chúng chưa được kiểm. Nối vào màn chi tiết ngày 18/11/2026; mục này khoá lại đúng
+# những điều kiện mà NhiemVuService.SuaAsync và XoaAsync đặt ra, để giao diện và backend không
+# lệch nhau về sau.
+
+
+def _tao_j(hau_to, giao=False):
+    than = {"title": "Kiểm thử sửa " + hau_to, "description": "nội dung ban đầu",
+            "priority": "LOW"}
+    if giao:
+        than["assigneeId"] = 2
+    st, b = tao_thang("giamdoc", than)
+    return b["id"] if st == 201 else None
+
+
+_a = _tao_j("khi mới tạo")
+if _a:
+    st, b = goi("PUT", f"/api/nhiem-vu/{_a}", tk["giamdoc"],
+                {"title": "Kiểm thử sửa khi mới tạo (đã sửa)", "description": "nội dung mới",
+                 "priority": "HIGH"})
+    kiem("J  sửa khi Mới tạo -> 200, nội dung đổi theo",
+         st == 200 and b.get("priority") == "HIGH" and "đã sửa" in b.get("title", ""),
+         f"HTTP {st}: {b.get('title') if st == 200 else loi(b)[:50]}")
+
+    st, b = goi("PUT", f"/api/nhiem-vu/{_a}", tk["tp.phattrien"], {"title": "cướp quyền"})
+    kiem("J  người không phải người tạo sửa -> 403", st == 403, f"HTTP {st}")
+
+_b = _tao_j("khi đã giao", giao=True)
+if _b:
+    st, b = goi("PUT", f"/api/nhiem-vu/{_b}", tk["giamdoc"],
+                {"title": "Kiểm thử sửa khi đã giao (đã sửa)", "priority": "MEDIUM"})
+    kiem("J  sửa khi Đã giao -> VẪN được", st == 200, f"HTTP {st}: {loi(b)[:50]}")
+
+    goi("POST", f"/api/nhiem-vu/{_b}/tiep-nhan", tk["tp.phattrien"])
+    st, b = goi("PUT", f"/api/nhiem-vu/{_b}", tk["giamdoc"], {"title": "sửa lần hai"})
+    kiem("J  sửa khi Đang thực hiện -> 400", st == 400, f"HTTP {st}: {loi(b)[:50]}")
+
+    st, _ = goi("DELETE", f"/api/nhiem-vu/{_b}", tk["giamdoc"])
+    kiem("J  xoá khi đã có tiến độ -> 400", st == 400, f"HTTP {st}")
+
+_c = _tao_j("rồi xoá")
+if _c:
+    st, _ = goi("DELETE", f"/api/nhiem-vu/{_c}", tk["giamdoc"])
+    kiem("J  xoá khi Mới tạo, chưa có dữ liệu con -> 204", st == 204, f"HTTP {st}")
+    st, _ = goi("GET", f"/api/nhiem-vu/{_c}", tk["giamdoc"])
+    kiem("J  xoá rồi thì không mở được nữa -> 404", st == 404, f"HTTP {st}")
+
+# ---------------------------------------------------------------------------
+# K. Tệp đính kèm — quyền đi theo quyền xem nhiệm vụ
+# ---------------------------------------------------------------------------
+# Bảng TASK_ATTACHMENTS, entity và DTO có từ đầu nhưng KHÔNG có endpoint nào, nên chức năng
+# này chưa bao giờ dùng được. Nối vào ngày 18/11/2026. Mục này khoá lại phần bảo mật: ai mở
+# được nhiệm vụ thì tải lên và tải về được, ai không thì 403; tên tệp người dùng đặt không
+# được dùng làm tên trên đĩa.
+
+_NOI_DUNG = "Nội dung tệp thử — có tiếng Việt có dấu.\n".encode("utf-8") * 20
+st, _k = tao_thang("giamdoc", {"title": "Kiểm thử tệp đính kèm", "description": "thử tệp",
+                               "priority": "LOW"})
+if st == 201:
+    _kid = _k["id"]
+    st, b = goi_tep(f"/api/nhiem-vu/{_kid}/tep", tk["giamdoc"], "bao cáo quý 3.txt",
+                    _NOI_DUNG, "text/plain")
+    kiem("K  tải tệp lên -> 200, giữ đúng tên gốc có dấu",
+         st == 200 and b.get("fileName") == "bao cáo quý 3.txt",
+         f"HTTP {st}: {b.get('fileName') or b.get('detail', '')[:40]}")
+    _tep = b.get("id") if st == 200 else None
+
+    if _tep:
+        st, b = goi("GET", f"/api/nhiem-vu/{_kid}", tk["giamdoc"])
+        kiem("K  tệp hiện trong chi tiết nhiệm vụ",
+             st == 200 and any(t["id"] == _tep for t in b.get("tepDinhKem", [])),
+             f"{len(b.get('tepDinhKem', []))} tệp")
+
+        st, du_lieu, cd = tai_tep_ve(f"/api/tep/{_tep}", tk["giamdoc"])
+        kiem("K  tải về -> nội dung khớp từng byte", st == 200 and du_lieu == _NOI_DUNG,
+             f"HTTP {st}, {len(du_lieu)}/{len(_NOI_DUNG)} byte")
+
+        st, _, _ = tai_tep_ve(f"/api/tep/{_tep}", tk["tp.nhansu"])
+        kiem("K  người không xem được nhiệm vụ tải về -> 403", st == 403, f"HTTP {st}")
+
+        st, b = goi_tep(f"/api/nhiem-vu/{_kid}/tep", tk["tp.nhansu"], "chen.txt", b"x")
+        kiem("K  người ngoài phạm vi tải lên -> 403", st == 403, f"HTTP {st}")
+
+        st, b = goi_tep(f"/api/nhiem-vu/{_kid}/tep", tk["giamdoc"], "rong.txt", b"")
+        kiem("K  tệp rỗng -> 400", st == 400, f"HTTP {st}")
+
+        st, b = goi("DELETE", f"/api/nhiem-vu/{_kid}", tk["giamdoc"])
+        kiem("K  nhiệm vụ còn tệp đính kèm -> không xoá được", st == 400, f"HTTP {st}")
+
+        st, _ = goi("DELETE", f"/api/tep/{_tep}", tk["giamdoc"])
+        kiem("K  gỡ tệp -> 204", st == 204, f"HTTP {st}")
+
+        st, _, _ = tai_tep_ve(f"/api/tep/{_tep}", tk["giamdoc"])
+        kiem("K  gỡ rồi thì tải về -> 404", st == 404, f"HTTP {st}")
+
+# Dòng dữ liệu mẫu có metadata nhưng chưa bao giờ có tệp trên đĩa — phải báo lỗi rõ chứ không 500.
+st, _, _ = tai_tep_ve("/api/tep/1", tk["giamdoc"])
+kiem("K  dòng mẫu không có tệp thật -> báo lỗi rõ, không phải 500",
+     st in (403, 404), f"HTTP {st}")
 
 # ---------------------------------------------------------------------------
 dat = sum(1 for d, _, _ in KET_QUA if d)

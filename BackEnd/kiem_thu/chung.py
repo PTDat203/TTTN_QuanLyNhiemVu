@@ -24,6 +24,47 @@ MAT_KHAU = os.getenv("KIEM_THU_MAT_KHAU", "123456")
 CHO_MAC_DINH = 900
 
 
+def goi_tep(duong_dan, token, ten_tep, noi_dung, kieu="application/octet-stream",
+            cho=CHO_MAC_DINH):
+    """Gửi multipart/form-data với đúng một trường tệp tên "tep".
+
+    Dựng thân yêu cầu thủ công thay vì kéo thêm thư viện: bộ kiểm thử này cố ý chỉ dùng thư
+    viện chuẩn để clone về là chạy được ngay, không phải cài gì.
+    """
+    import uuid
+
+    bien = uuid.uuid4().hex
+    than = (
+        f"--{bien}\r\n"
+        f'Content-Disposition: form-data; name="tep"; filename="{ten_tep}"\r\n'
+        f"Content-Type: {kieu}\r\n\r\n"
+    ).encode("utf-8") + noi_dung + f"\r\n--{bien}--\r\n".encode("utf-8")
+
+    yc = urllib.request.Request(GOC + duong_dan, data=than, method="POST")
+    yc.add_header("Content-Type", f"multipart/form-data; boundary={bien}")
+    yc.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(yc, timeout=cho) as r:
+            return r.status, json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        tho = e.read().decode("utf-8", "replace")
+        try:
+            return e.code, json.loads(tho)
+        except ValueError:
+            return e.code, {"detail": tho[:200]}
+
+
+def tai_tep_ve(duong_dan, token, cho=CHO_MAC_DINH):
+    """Tải tệp nhị phân về. Trả (mã HTTP, bytes, giá trị Content-Disposition)."""
+    yc = urllib.request.Request(GOC + duong_dan, method="GET")
+    yc.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(yc, timeout=cho) as r:
+            return r.status, r.read(), r.headers.get("Content-Disposition", "")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), ""
+
+
 def goi(phuong_thuc, duong_dan, token=None, than=None, cho=CHO_MAC_DINH):
     """Gọi API, trả về (mã HTTP, thân đã giải mã JSON hoặc None).
 

@@ -37,7 +37,9 @@ BEGIN
                         'Lập bảng lương và bảo hiểm tháng 10',
                         'Tối ưu truy vấn báo cáo doanh thu trên Oracle')
             OR t.TITLE LIKE '[THỬ]%'
-            OR t.TITLE LIKE 'Kiểm thử dừng %')
+            OR t.TITLE LIKE 'Kiểm thử dừng %'
+            OR t.TITLE LIKE 'Kiểm thử sửa %'
+            OR t.TITLE LIKE 'Kiểm thử tệp %')
       AND  NOT EXISTS (SELECT 1 FROM TASK_PROGRESS p WHERE p.TASK_ID = t.ID)
       AND  NOT EXISTS (SELECT 1 FROM TASK_REPORTS  b WHERE b.TASK_ID = t.ID)
     ORDER BY t.ID
@@ -54,7 +56,9 @@ BEGIN
                         'Lập bảng lương và bảo hiểm tháng 10',
                         'Tối ưu truy vấn báo cáo doanh thu trên Oracle')
             OR t.TITLE LIKE '[THỬ]%'
-            OR t.TITLE LIKE 'Kiểm thử dừng %')
+            OR t.TITLE LIKE 'Kiểm thử dừng %'
+            OR t.TITLE LIKE 'Kiểm thử sửa %'
+            OR t.TITLE LIKE 'Kiểm thử tệp %')
       AND  NOT EXISTS (SELECT 1 FROM TASK_PROGRESS p WHERE p.TASK_ID = t.ID)
       AND  NOT EXISTS (SELECT 1 FROM TASK_REPORTS  b WHERE b.TASK_ID = t.ID));
   so_ky_nang := SQL%ROWCOUNT;
@@ -66,7 +70,9 @@ BEGIN
                       'Lập bảng lương và bảo hiểm tháng 10',
                       'Tối ưu truy vấn báo cáo doanh thu trên Oracle')
           OR t.TITLE LIKE '[THỬ]%'
-          OR t.TITLE LIKE 'Kiểm thử dừng %')
+          OR t.TITLE LIKE 'Kiểm thử dừng %'
+          OR t.TITLE LIKE 'Kiểm thử sửa %'
+          OR t.TITLE LIKE 'Kiểm thử tệp %')
     AND  NOT EXISTS (SELECT 1 FROM TASK_PROGRESS p WHERE p.TASK_ID = t.ID)
     AND  NOT EXISTS (SELECT 1 FROM TASK_REPORTS  b WHERE b.TASK_ID = t.ID);
   so_xoa := SQL%ROWCOUNT;

@@ -70,6 +70,7 @@ builder.Services.AddScoped<NguoiDungHienTai>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<NhiemVuService>();
 builder.Services.AddScoped<XuLyNhiemVuService>();
+builder.Services.AddScoped<TepDinhKemService>();
 
 // ---------------------------------------------------------------------------
 // Goi y nguoi thuc hien (AI)

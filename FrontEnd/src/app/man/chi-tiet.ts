@@ -5,7 +5,8 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService, GoiYService, NhiemVuService } from '../core/api.service';
 import {
-  GoiYResponse, MAU_TRANG_THAI, MaTrangThai, MucUuTien, NguoiDung, NhiemVuChiTiet, NhiemVuCon, UngVien,
+  GoiYResponse, MAU_TRANG_THAI, MaTrangThai, MucUuTien, NguoiDung, NhiemVuChiTiet, NhiemVuCon,
+  TepDinhKem, UngVien,
 } from '../core/models';
 
 @Component({
@@ -322,12 +323,23 @@ import {
               </div>
             }
 
-            <!-- Người tạo: dừng, huỷ hoặc mở lại. Tách khỏi nhóm nút của người thực hiện
-                 bằng một đường kẻ, vì đây là thao tác của người quản lý. -->
-            @if (coTheDungHoacHuy() || coTheMoLai()) {
+            <!-- Người tạo: sửa, xoá, dừng, huỷ hoặc mở lại. Tách khỏi nhóm nút của người
+                 thực hiện bằng một đường kẻ, vì đây là thao tác của người quản lý. -->
+            @if (coTheDungHoacHuy() || coTheMoLai() || coTheSua() || coTheXoa()) {
               <div class="nut-quan-ly">
                 @if (coTheMoLai()) {
                   <button class="nut-mo-lai" (click)="moLai()">Mở lại nhiệm vụ</button>
+                }
+                @if (coTheSua()) {
+                  <button [class.dang-mo]="khungMo() === 'sua'" (click)="moKhungSua()">
+                    Sửa nhiệm vụ
+                  </button>
+                }
+                @if (coTheXoa()) {
+                  <button class="nut-huy" [class.dang-mo]="khungMo() === 'xoa'"
+                          (click)="moKhung('xoa')">
+                    Xoá nhiệm vụ
+                  </button>
                 }
                 @if (coTheDungHoacHuy()) {
                   <button [class.dang-mo]="khungMo() === 'tam-dung'" (click)="moKhung('tam-dung')">
@@ -338,6 +350,77 @@ import {
                     Huỷ nhiệm vụ
                   </button>
                 }
+              </div>
+            }
+
+            <!-- Sửa nội dung nhiệm vụ. Backend chỉ cho sửa khi còn Mới tạo hoặc Đã giao;
+                 giao diện ẩn nút ở các trạng thái khác cho khớp, nhưng vẫn hiện lỗi nếu
+                 backend từ chối — quy tắc thật nằm ở backend, đây chỉ là lớp che. -->
+            @if (khungMo() === 'sua') {
+              <div class="hanh-dong doc khung">
+                <p class="nhac">
+                  Chỉ sửa được khi nhiệm vụ còn <strong>Mới tạo</strong> hoặc <strong>Đã giao</strong>.
+                  Từ <strong>Đang thực hiện</strong> trở đi thì không, vì người thực hiện đã bỏ công
+                  theo yêu cầu cũ — muốn đổi thì trao đổi rồi tạo nhiệm vụ mới.
+                </p>
+
+                <label>
+                  Tiêu đề <span class="bat-buoc">*</span>
+                  <input [(ngModel)]="sTieuDe" maxlength="200" />
+                </label>
+
+                <label>
+                  Mô tả
+                  <textarea [(ngModel)]="sMoTa" rows="3"></textarea>
+                </label>
+
+                <div class="hang-3">
+                  <label>
+                    Mức ưu tiên
+                    <select [(ngModel)]="sUuTien">
+                      <option value="LOW">Thấp</option>
+                      <option value="MEDIUM">Trung bình</option>
+                      <option value="HIGH">Cao</option>
+                    </select>
+                  </label>
+                  <label>
+                    Ngày bắt đầu
+                    <input type="date" [(ngModel)]="sBatDau" />
+                  </label>
+                  <label>
+                    Hạn hoàn thành
+                    <input type="date" [(ngModel)]="sHan" />
+                  </label>
+                </div>
+
+                <div class="hang">
+                  <button class="phu-nhat" (click)="dongKhung()">Huỷ bỏ</button>
+                  <button class="nut-chinh" [disabled]="!sTieuDe.trim()" (click)="luuSua()">
+                    Lưu thay đổi
+                  </button>
+                </div>
+              </div>
+            }
+
+            <!-- Xoá hẳn. Hỏi lại trước vì thao tác không lùi được. -->
+            @if (khungMo() === 'xoa') {
+              <div class="hanh-dong doc khung">
+                <div class="canh-bao-con">
+                  <p>
+                    Xoá hẳn nhiệm vụ <strong>#{{ nv()!.id }} {{ nv()!.title }}</strong>?
+                    Thao tác này <strong>không lùi lại được</strong>.
+                  </p>
+                  <p class="nho mo">
+                    Chỉ xoá được khi nhiệm vụ còn <strong>Mới tạo</strong> và chưa phát sinh tiến
+                    độ, báo cáo hay tệp đính kèm. Đã có rồi mà xoá là làm mất lịch sử làm việc của
+                    người thực hiện — lúc đó hãy dùng <strong>Huỷ nhiệm vụ</strong> thay vì xoá.
+                  </p>
+                </div>
+
+                <div class="hang">
+                  <button class="phu-nhat" (click)="dongKhung()">Huỷ bỏ</button>
+                  <button class="nut-huy-xac-nhan" (click)="xoaNhiemVu()">Xác nhận xoá hẳn</button>
+                </div>
               </div>
             }
 
@@ -412,6 +495,42 @@ import {
               }
             </section>
           }
+
+          <section class="the">
+            <h2>Tệp đính kèm ({{ nv()!.tepDinhKem.length }})</h2>
+
+            @if (nv()!.tepDinhKem.length === 0) {
+              <p class="mo">Chưa có tệp nào.</p>
+            } @else {
+              @for (t of nv()!.tepDinhKem; track t.id) {
+                <div class="muc-tep">
+                  <span class="khoi-tep">
+                    <strong>{{ t.fileName }}</strong>
+                    <small>
+                      {{ coChu(t.fileSize) }}
+                      @if (t.tenNguoiTaiLen) { · {{ t.tenNguoiTaiLen }} }
+                      @if (t.uploadedAt) { · {{ t.uploadedAt | date: 'dd/MM/yyyy' }} }
+                    </small>
+                  </span>
+                  <button class="phu-nhat nut-tep" [disabled]="dangTaiTep()"
+                          (click)="taiVeTep(t)">Tải về</button>
+                  @if (coTheGoTep(t)) {
+                    <button class="nut-huy nut-tep" (click)="goTep(t)">Gỡ</button>
+                  }
+                </div>
+              }
+            }
+
+            <!-- Tải lên: gắn vào nhiệm vụ, ai mở được nhiệm vụ thì tải lên được. -->
+            <div class="hang-tai-tep">
+              <input type="file" #oTep (change)="chonTep($event)" [disabled]="dangTaiTep()" />
+              <button class="nut-chinh nut-tep" [disabled]="!tepDaChon || dangTaiTep()"
+                      (click)="taiLenTep(oTep)">
+                {{ dangTaiTep() ? 'Đang tải…' : 'Tải lên' }}
+              </button>
+            </div>
+            <p class="mo nho">Tối đa 10 MB mỗi tệp.</p>
+          </section>
 
           <section class="the">
             <h2>Lịch sử tiến độ ({{ nv()!.lichSuTienDo.length }})</h2>
@@ -806,6 +925,46 @@ import {
         color: var(--chinh);
       }
 
+      .muc-tep {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 0;
+        border-bottom: 1px solid var(--vien);
+      }
+      .khoi-tep {
+        flex: 1;
+        min-width: 0;
+        display: grid;
+        gap: 1px;
+      }
+      .khoi-tep strong {
+        font-size: 13px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .khoi-tep small {
+        font-size: 11.5px;
+        color: var(--chu-nhat);
+      }
+      .nut-tep {
+        flex: none;
+        padding: 4px 10px;
+        font-size: 12px;
+      }
+      .hang-tai-tep {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .hang-tai-tep input[type='file'] {
+        flex: 1;
+        min-width: 0;
+        font-size: 12px;
+      }
+
       .nhac {
         margin: 0;
         font-size: 12.5px;
@@ -993,7 +1152,16 @@ export class ChiTietComponent implements OnInit {
   noiDungBaoCao = '';
 
   /** Biểu mẫu hành động nào đang mở. Rỗng nghĩa là chỉ hiện hàng nút. */
-  readonly khungMo = signal<'tien-do' | 'bao-cao' | 'tam-dung' | 'huy' | 'giao-tiep' | ''>('');
+  readonly khungMo = signal<
+    'tien-do' | 'bao-cao' | 'tam-dung' | 'huy' | 'giao-tiep' | 'sua' | 'xoa' | ''
+  >('');
+
+  // Biểu mẫu sửa nhiệm vụ
+  sTieuDe = '';
+  sMoTa = '';
+  sUuTien: MucUuTien = 'MEDIUM';
+  sBatDau = '';
+  sHan = '';
 
   lyDoDung = '';
   kemNhiemVuCon = true;
@@ -1007,6 +1175,9 @@ export class ChiTietComponent implements OnInit {
 
   readonly goiY = signal<GoiYResponse | null>(null);
   readonly dangGoiY = signal(false);
+
+  tepDaChon: File | null = null;
+  readonly dangTaiTep = signal(false);
   yKien = '';
   diemChatLuong: number | null = null;
   diemHoanThanh: number | null = null;
@@ -1126,7 +1297,7 @@ export class ChiTietComponent implements OnInit {
   }
 
   /** Bấm nút đang mở lần nữa thì gập lại — đỡ phải tìm nút Huỷ. */
-  moKhung(ten: 'tien-do' | 'bao-cao' | 'tam-dung' | 'huy' | 'giao-tiep'): void {
+  moKhung(ten: 'tien-do' | 'bao-cao' | 'tam-dung' | 'huy' | 'giao-tiep' | 'sua' | 'xoa'): void {
     this.khungMo.set(this.khungMo() === ten ? '' : ten);
     this.loi.set('');
   }
@@ -1152,6 +1323,80 @@ export class ChiTietComponent implements OnInit {
       nv.statusCode !== 'DA_HUY' &&
       nv.statusCode !== 'TAM_DUNG'
     );
+  }
+
+  /**
+   * Sửa được không? Khớp đúng điều kiện của NhiemVuService.SuaAsync: chỉ người tạo, và chỉ khi
+   * nhiệm vụ còn Mới tạo hoặc Đã giao.
+   */
+  coTheSua(): boolean {
+    const nv = this.nv();
+    return (
+      !!nv &&
+      nv.creatorId === this.auth.nguoiDung()?.id &&
+      (nv.statusCode === 'MOI_TAO' || nv.statusCode === 'DA_GIAO')
+    );
+  }
+
+  /**
+   * Xoá được không? NhiemVuService.XoaAsync còn đòi nhiệm vụ chưa có tiến độ, báo cáo hay tệp
+   * đính kèm — giao diện kiểm luôn hai thứ nó biết, phần tệp đính kèm thì để backend chặn.
+   */
+  coTheXoa(): boolean {
+    const nv = this.nv();
+    return (
+      !!nv &&
+      nv.creatorId === this.auth.nguoiDung()?.id &&
+      nv.statusCode === 'MOI_TAO' &&
+      nv.lichSuTienDo.length === 0 &&
+      nv.danhSachBaoCao.length === 0 &&
+      nv.tepDinhKem.length === 0
+    );
+  }
+
+  /** Mở biểu mẫu sửa, chép sẵn nội dung đang có để người dùng sửa tại chỗ. */
+  moKhungSua(): void {
+    if (this.khungMo() === 'sua') {
+      this.dongKhung();
+      return;
+    }
+    const nv = this.nv();
+    if (nv) {
+      this.sTieuDe = nv.title;
+      this.sMoTa = nv.description ?? '';
+      this.sUuTien = nv.priority;
+      this.sBatDau = nv.startDate ? nv.startDate.slice(0, 10) : '';
+      this.sHan = nv.dueDate ? nv.dueDate.slice(0, 10) : '';
+    }
+    this.khungMo.set('sua');
+    this.loi.set('');
+  }
+
+  luuSua(): void {
+    if (!this.sTieuDe.trim()) {
+      this.loi.set('Tiêu đề nhiệm vụ không được để trống.');
+      return;
+    }
+    this.api
+      .sua(this.id, {
+        title: this.sTieuDe.trim(),
+        description: this.sMoTa.trim() || null,
+        priority: this.sUuTien,
+        startDate: this.sBatDau || null,
+        dueDate: this.sHan || null,
+      })
+      .subscribe(this.xong('Đã lưu thay đổi.'));
+  }
+
+  xoaNhiemVu(): void {
+    this.api.xoa(this.id).subscribe({
+      // Xoá xong thì không còn gì để xem — quay về danh sách thay vì tải lại trang trống.
+      next: () => this.router.navigate(['/nhiem-vu']),
+      error: (e: any) => {
+        this.thanhCong.set('');
+        this.loi.set(e?.error?.detail ?? 'Không xoá được nhiệm vụ.');
+      },
+    });
   }
 
   coTheMoLai(): boolean {
@@ -1229,6 +1474,78 @@ export class ChiTietComponent implements OnInit {
 
   chonUngVien(uv: UngVien): void {
     this.gtNguoiNhanId = uv.userId;
+  }
+
+  // ---------------------------------------------------------------- tệp đính kèm
+
+  chonTep(su: Event): void {
+    const o = su.target as HTMLInputElement;
+    this.tepDaChon = o.files?.[0] ?? null;
+    this.loi.set('');
+  }
+
+  taiLenTep(oTep: HTMLInputElement): void {
+    if (!this.tepDaChon) return;
+    this.dangTaiTep.set(true);
+    this.api.taiLenTep(this.id, this.tepDaChon).subscribe({
+      next: () => {
+        this.thanhCong.set('Đã tải tệp lên.');
+        this.loi.set('');
+        this.tepDaChon = null;
+        oTep.value = '';
+        this.dangTaiTep.set(false);
+        this.tai();
+      },
+      error: (e: any) => {
+        this.thanhCong.set('');
+        this.loi.set(e?.error?.detail ?? 'Không tải tệp lên được.');
+        this.dangTaiTep.set(false);
+      },
+    });
+  }
+
+  /**
+   * Tải tệp về.
+   *
+   * Phải đi qua HttpClient để interceptor gắn token, rồi mới dựng liên kết tạm từ blob —
+   * trỏ thẻ <a> thẳng vào API thì trình duyệt điều hướng mà không mang header Authorization.
+   */
+  taiVeTep(t: TepDinhKem): void {
+    this.dangTaiTep.set(true);
+    this.api.taiVeTep(t.id).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = t.fileName;
+        a.click();
+        URL.revokeObjectURL(url);
+        this.dangTaiTep.set(false);
+      },
+      error: (e: any) => {
+        this.thanhCong.set('');
+        this.loi.set(e?.error?.detail ?? 'Không tải tệp về được.');
+        this.dangTaiTep.set(false);
+      },
+    });
+  }
+
+  /** Gỡ được khi là người tải lên, hoặc là người tạo nhiệm vụ. Khớp TepDinhKemService.XoaAsync. */
+  coTheGoTep(t: TepDinhKem): boolean {
+    const toi = this.auth.nguoiDung()?.id;
+    return !!toi && (t.uploadedBy === toi || this.nv()?.creatorId === toi);
+  }
+
+  goTep(t: TepDinhKem): void {
+    this.api.xoaTep(t.id).subscribe(this.xong(`Đã gỡ tệp "${t.fileName}".`));
+  }
+
+  /** Đổi số byte sang dạng người đọc được. Rỗng thì ghi dấu gạch. */
+  coChu(byte?: number | null): string {
+    if (!byte && byte !== 0) return '—';
+    if (byte < 1024) return `${byte} B`;
+    if (byte < 1024 * 1024) return `${(byte / 1024).toFixed(0)} KB`;
+    return `${(byte / 1024 / 1024).toFixed(1)} MB`;
   }
 
   giaoTiepXuong(): void {
