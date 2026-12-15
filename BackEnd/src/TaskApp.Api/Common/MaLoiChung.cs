@@ -34,6 +34,9 @@ public static class MaLoiChung
     /// <summary>Buoc chuyen trang thai khong dung vong doi nghiep vu. Quy doi HTTP 409.</summary>
     public const string ChuyenTrangThaiKhongHopLe = "CHUYEN_TRANG_THAI_KHONG_HOP_LE";
 
+    /// <summary>Gui qua nhieu yeu cau trong thoi gian ngan. Quy doi HTTP 429.</summary>
+    public const string QuaNhieuYeuCau = "QUA_NHIEU_YEU_CAU";
+
     /// <summary>Loi he thong ngoai du kien. Quy doi HTTP 500.</summary>
     public const string LoiHeThong = "LOI_HE_THONG";
 }

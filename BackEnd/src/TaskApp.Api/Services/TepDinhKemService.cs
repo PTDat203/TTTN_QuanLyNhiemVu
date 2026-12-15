@@ -26,6 +26,37 @@ public sealed class TepDinhKemService
     /// <summary>Trần kích thước một tệp. Lớn hơn thì từ chối ngay, không đọc vào bộ nhớ.</summary>
     public const long KichThuocToiDa = 10 * 1024 * 1024;
 
+    /// <summary>
+    /// Các đuôi tệp được phép tải lên.
+    ///
+    /// <para>
+    /// Dùng danh sách CHO PHÉP chứ không phải danh sách cấm. Danh sách cấm luôn thiếu: chặn
+    /// <c>.exe</c> thì còn <c>.scr</c>, <c>.com</c>, <c>.msi</c>, <c>.vbs</c>, <c>.ps1</c>…, và
+    /// mỗi hệ điều hành lại thêm vài đuôi chạy được nữa. Liệt kê thứ cần dùng thì danh sách
+    /// ngắn, đọc là hiểu, và thứ chưa nghĩ tới mặc định bị chặn thay vì mặc định lọt.
+    /// </para>
+    ///
+    /// <para>
+    /// Lúc tải về đã luôn kèm <c>Content-Disposition: attachment</c> nên trình duyệt tải xuống
+    /// chứ không mở, một tệp HTML kèm mã độc không chạy được trong phiên của người xem. Danh
+    /// sách này nhắm vào mối lo còn lại: dùng hệ thống làm nơi phát tán tệp thực thi cho đồng
+    /// nghiệp tải về rồi mở bằng tay.
+    /// </para>
+    /// </summary>
+    private static readonly HashSet<string> DuoiChoPhep = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // Tài liệu
+        ".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt", ".md",
+        // Bảng tính và trình chiếu
+        ".xls", ".xlsx", ".ods", ".csv", ".ppt", ".pptx", ".odp",
+        // Ảnh
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
+        // Nén
+        ".zip", ".rar", ".7z",
+        // Nhật ký và dữ liệu, hay gặp khi đính kèm bằng chứng lỗi
+        ".log", ".json", ".xml",
+    };
+
     private const string ThuMucGoc = "App_Data/dinh-kem";
 
     private readonly TaskDbContext _db;
@@ -67,6 +98,15 @@ public sealed class TepDinhKemService
         if (tenGoc.Length > 255) tenGoc = tenGoc[^255..];
 
         var duoi = Path.GetExtension(tenGoc);
+        if (!DuoiChoPhep.Contains(duoi))
+        {
+            return KetQua<TepDinhKemDto>.DuLieuKhongHopLe(
+                string.IsNullOrEmpty(duoi)
+                    ? "Tệp phải có phần mở rộng, ví dụ .pdf hoặc .docx."
+                    : $"Không nhận tệp \"{duoi}\". Các loại được phép: "
+                      + string.Join(", ", DuoiChoPhep.OrderBy(d => d, StringComparer.Ordinal)) + ".");
+        }
+
         var tenTrenDia = $"{Guid.NewGuid():N}{duoi}";
         var thuMuc = Path.Combine(GocTuyetDoi, taskId.ToString());
         Directory.CreateDirectory(thuMuc);

@@ -68,6 +68,16 @@ export class AuthService {
     );
   }
 
+  /**
+   * Đổi mật khẩu của chính mình.
+   *
+   * Backend thu hồi toàn bộ refresh token của người này sau khi đổi, nên phiên hiện tại coi như
+   * đã hỏng dù access token cũ còn hạn. Nơi gọi phải đăng xuất ngay sau khi thành công.
+   */
+  doiMatKhau(matKhauCu: string, matKhauMoi: string): Observable<void> {
+    return this.http.post<void>(`${API}/auth/doi-mat-khau`, { matKhauCu, matKhauMoi });
+  }
+
   dangXuat(): void {
     const refresh = localStorage.getItem(KHOA_REFRESH);
 

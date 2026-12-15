@@ -31,15 +31,21 @@ export KIEM_THU_MAT_KHAU=123456
 | `chung.py` | Tiện ích dùng chung: gọi API, đăng nhập, chờ backend | — |
 | `chay_ca_vang.py` | Đối chiếu gợi ý với **đáp án do người đặt** trong `bo_ca_vang.json` | **Không** |
 | `hieu_chinh.py` | Gọi ba endpoint đánh giá, lưu JSON thô | **Không** |
-| `thong_ke.py` | Sinh bảng kết quả Markdown thẳng từ JSON đo được | **Không** |
-| `kiem_thu_phan_quyen.py` | 58 bài kiểm phân quyền và luồng nghiệp vụ (chín mục A–I) | **CÓ** |
+| `kiem_thu_phan_quyen.py` | 87 bài kiểm phân quyền và luồng nghiệp vụ (mười ba mục A–M) | **CÓ** |
 | `tao_nhiem_vu_thu.py` | Dựng 15 nhiệm vụ demo để thử tay trên giao diện | **CÓ** |
 
-> **Con số 58 là của lần chạy 06/10/2026.** Kết quả phụ thuộc dịch vụ nhúng E5: **58/58**
-> khi dịch vụ chạy, **56/58** khi không — hai ca trượt đều là ca AI đoán phòng lúc tạo nhiệm
+> **Con số 87 là của lần chạy 15/12/2026.** Kết quả phụ thuộc dịch vụ nhúng E5: **87/87**
+> khi dịch vụ chạy, **85/87** khi không — hai ca trượt đều là ca AI đoán phòng lúc tạo nhiệm
 > vụ, và bộ kiểm thử tự in cảnh báo khi phát hiện đang chạy bằng TF-IDF dự phòng.
 >
 > Đừng sửa tay con số này; chạy `python kiem_thu_phan_quyen.py` rồi chép dòng tổng kết.
+>
+> **Phần F (duyệt báo cáo, 5 ca) không nằm trong 87.** Phần này cần nhiệm vụ #33 và #68 còn
+> báo cáo đang chờ duyệt; duyệt xong là hết, nên chỉ chạy được một lần cho tới khi nạp lại
+> `22_seed_nhiem_vu.sql` rồi `24_seed_v2.sql`. Bộ kiểm thử in rõ lý do rồi bỏ qua phần này
+> thay vì báo trượt.
+>
+> `thong_ke.py` đã gỡ khỏi kho mã nguồn, bản sao còn ở `Tài liệu/cong_cu_kiem_thu/`.
 
 ## Chạy cái gì, khi nào
 

@@ -18,6 +18,11 @@ export const routes: Routes = [
     loadComponent: () => import('./man/tao-nhiem-vu').then((m) => m.TaoNhiemVuComponent),
   },
   {
+    path: 'doi-mat-khau',
+    canActivate: [guardDangNhap],
+    loadComponent: () => import('./man/doi-mat-khau').then((m) => m.DoiMatKhauComponent),
+  },
+  {
     path: 'nhiem-vu/:id',
     canActivate: [guardDangNhap],
     loadComponent: () => import('./man/chi-tiet').then((m) => m.ChiTietComponent),

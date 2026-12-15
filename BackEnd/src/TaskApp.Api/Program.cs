@@ -66,6 +66,8 @@ builder.Services.AddAuthorization();
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<JwtService>();
+// Singleton: bộ đếm lần đăng nhập sai phải sống xuyên suốt các yêu cầu, giống kho refresh token.
+builder.Services.AddSingleton<ChanDoMatKhau>();
 builder.Services.AddScoped<NguoiDungHienTai>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<NhiemVuService>();

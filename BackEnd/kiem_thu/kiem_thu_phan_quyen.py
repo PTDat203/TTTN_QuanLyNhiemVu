@@ -4,8 +4,9 @@ Số liệu mong đợi lấy từ truy vấn SQL độc lập (kt10.sql), khôn
 Bộ này CÓ ghi dữ liệu (tạo nhiệm vụ, duyệt báo cáo) — chạy xong phải nạp lại 22 rồi 24.
 """
 import sys
+import uuid
 
-from chung import cho_api, dang_nhap, goi, goi_tep, loi, tai_tep_ve
+from chung import MAT_KHAU, cho_api, dang_nhap, goi, goi_tep, loi, tai_tep_ve
 
 KET_QUA: list[tuple[bool, str, str]] = []
 
@@ -513,6 +514,89 @@ if st == 201:
 st, _, _ = tai_tep_ve("/api/tep/1", tk["giamdoc"])
 kiem("K  dòng mẫu không có tệp thật -> báo lỗi rõ, không phải 500",
      st in (403, 404), f"HTTP {st}")
+
+# ---------------------------------------------------------------------------
+# L. Chặn dò mật khẩu — sai nhiều lần liên tiếp thì tạm khoá
+# ---------------------------------------------------------------------------
+# Thêm ngày 15/12/2026. BCrypt hệ số 11 làm mỗi lần thử mất khoảng một phần mười giây, nhưng
+# chậm không phải là chặn — để nguyên thì vẫn dò được vài trăm nghìn mật khẩu mỗi ngày.
+#
+# Dùng tên KHÔNG CÓ THẬT để thử. Thử bằng tài khoản thật thì chính nó bị khoá một phút, và mọi
+# ca phía sau trong cùng lần chạy sẽ hỏng theo — bộ đếm khoá theo cặp (tên + địa chỉ IP) nên
+# một tên giả không đụng tới tài khoản nào đang dùng.
+# Tên khác nhau mỗi lần chạy. Dùng một tên cố định thì chạy bộ này hai lần trong vòng một
+# phút sẽ thấy ngay năm lần sai đầu đã trả 429 — vì lần chạy trước còn để lại lệnh chặn chưa
+# hết hạn — và mục L trượt oan. Bộ đếm khoá theo cặp (tên + IP) nên tên mới là bộ đếm mới.
+_TEN_GIA = f"khong.ton.tai.{uuid.uuid4().hex[:12]}"
+_ma_dang_nhap = []
+for _i in range(6):
+    _st, _ = goi("POST", "/api/auth/login",
+                 than={"username": _TEN_GIA, "password": f"saibet{_i}"})
+    _ma_dang_nhap.append(_st)
+
+kiem("L  năm lần sai đầu đều trả 401",
+     all(m == 401 for m in _ma_dang_nhap[:5]), f"{_ma_dang_nhap[:5]}")
+kiem("L  lần thứ sáu bị chặn -> 429", _ma_dang_nhap[5] == 429, f"HTTP {_ma_dang_nhap[5]}")
+
+_st, _b = goi("POST", "/api/auth/login",
+              than={"username": _TEN_GIA, "password": f"saibet{_i}"})
+kiem("L  thông báo chặn có nói rõ phải chờ bao lâu",
+     _st == 429 and "giây" in loi(_b), f"HTTP {_st}: {loi(_b)[:60]}")
+
+# Khoá theo cặp tên + IP, nên một tên bị chặn không kéo theo tên khác từ cùng máy.
+_st, _ = goi("POST", "/api/auth/login",
+             than={"username": "nv.tuan", "password": MAT_KHAU})
+kiem("L  tên khác từ cùng máy KHÔNG bị vạ lây -> 200", _st == 200, f"HTTP {_st}")
+
+# Gõ nhầm rồi gõ đúng là chuyện thường ngày: lần đúng phải xoá sạch bộ đếm, nếu không người
+# dùng bình thường sẽ bị chặn oan sau vài ngày cộng dồn.
+for _ in range(3):
+    goi("POST", "/api/auth/login", than={"username": "nv.hoa", "password": "gonham"})
+_st, _ = goi("POST", "/api/auth/login", than={"username": "nv.hoa", "password": MAT_KHAU})
+kiem("L  sai ba lần rồi đúng -> vẫn vào được", _st == 200, f"HTTP {_st}")
+for _ in range(4):
+    goi("POST", "/api/auth/login", than={"username": "nv.hoa", "password": "gonham"})
+_st, _ = goi("POST", "/api/auth/login", than={"username": "nv.hoa", "password": MAT_KHAU})
+kiem("L  lần đúng đã xoá bộ đếm, bốn lần sai tiếp theo chưa chạm ngưỡng",
+     _st == 200, f"HTTP {_st}")
+
+# ---------------------------------------------------------------------------
+# M. Lọc đuôi tệp đính kèm — danh sách cho phép
+# ---------------------------------------------------------------------------
+# Thêm ngày 15/12/2026. Trước đó chỉ chặn tệp rỗng và tệp quá 10 MB, nên hệ thống có thể bị
+# dùng làm nơi phát tán tệp thực thi cho đồng nghiệp tải về rồi mở bằng tay.
+
+st, _m = tao_thang("giamdoc", {"title": "Kiểm thử lọc đuôi tệp", "description": "thử đuôi",
+                               "priority": "LOW"})
+if st == 201:
+    _mid = _m["id"]
+    _tep_da_tao = []
+
+    st, b = goi_tep(f"/api/nhiem-vu/{_mid}/tep", tk["giamdoc"], "virus.exe", b"MZ\x90\x00")
+    kiem("M  tệp .exe bị từ chối -> 400", st == 400, f"HTTP {st}")
+    kiem("M  thông báo có liệt kê các đuôi được phép",
+         st == 400 and ".pdf" in loi(b), loi(b)[:60])
+
+    st, _ = goi_tep(f"/api/nhiem-vu/{_mid}/tep", tk["giamdoc"], "chay.bat", b"echo hi")
+    kiem("M  tệp .bat bị từ chối -> 400", st == 400, f"HTTP {st}")
+
+    st, _ = goi_tep(f"/api/nhiem-vu/{_mid}/tep", tk["giamdoc"], "khongcoduoi", b"abc")
+    kiem("M  tệp không có phần mở rộng bị từ chối -> 400", st == 400, f"HTTP {st}")
+
+    # Đuôi viết hoa vẫn phải nhận: người dùng Windows hay có tệp .PDF, .JPG.
+    st, b = goi_tep(f"/api/nhiem-vu/{_mid}/tep", tk["giamdoc"], "ke hoach.PDF", b"%PDF-1.4")
+    kiem("M  đuôi viết hoa .PDF vẫn nhận -> 200", st == 200, f"HTTP {st}")
+    if st == 200 and b.get("id"):
+        _tep_da_tao.append(b["id"])
+
+    st, b = goi_tep(f"/api/nhiem-vu/{_mid}/tep", tk["giamdoc"], "bang luong.xlsx", b"PK\x03\x04")
+    kiem("M  tệp .xlsx vẫn nhận -> 200", st == 200, f"HTTP {st}")
+    if st == 200 and b.get("id"):
+        _tep_da_tao.append(b["id"])
+
+    # Gỡ hết tệp, nếu không thì don_dep() không xoá được nhiệm vụ này.
+    for _t in _tep_da_tao:
+        goi("DELETE", f"/api/tep/{_t}", tk["giamdoc"])
 
 # ---------------------------------------------------------------------------
 dat = sum(1 for d, _, _ in KET_QUA if d)

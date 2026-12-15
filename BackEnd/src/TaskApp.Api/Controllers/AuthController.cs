@@ -24,17 +24,23 @@ public sealed class AuthController : ControllerBase
 
     /// <summary>Đăng nhập bằng tên đăng nhập và mật khẩu.</summary>
     /// <remarks>
-    /// Tài khoản demo, mật khẩu chung <c>123456</c>:
-    /// <c>manager1</c>, <c>manager2</c> (MANAGER) — <c>nv.an</c>, <c>nv.binh</c>, … (EMPLOYEE).
+    /// Tài khoản demo, mật khẩu chung <c>123456</c>: <c>giamdoc</c> (DIRECTOR),
+    /// <c>tp.phattrien</c> (DEPT_HEAD), <c>leader.be</c> (TEAM_LEAD), <c>nv.cuong</c> (EMPLOYEE).
+    /// <para>
+    /// Sai mật khẩu <c>5</c> lần liên tiếp từ cùng một địa chỉ IP thì tài khoản bị tạm chặn
+    /// <c>1</c> phút và trả HTTP 429. Đăng nhập đúng xoá bộ đếm ngay.
+    /// </para>
     /// </remarks>
     [HttpPost("login")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(DangNhapResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> DangNhap(
         [FromBody] DangNhapRequest yeuCau, CancellationToken ct)
     {
-        var kq = await _auth.DangNhapAsync(yeuCau, ct);
+        var kq = await _auth.DangNhapAsync(
+            yeuCau, HttpContext.Connection.RemoteIpAddress?.ToString(), ct);
         return TraVe(kq);
     }
 
@@ -101,6 +107,7 @@ public sealed class AuthController : ControllerBase
             MaLoiChung.KhongCoQuyen => StatusCodes.Status403Forbidden,
             MaLoiChung.KhongTimThay => StatusCodes.Status404NotFound,
             MaLoiChung.DuLieuKhongHopLe => StatusCodes.Status400BadRequest,
+            MaLoiChung.QuaNhieuYeuCau => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest
         };
 

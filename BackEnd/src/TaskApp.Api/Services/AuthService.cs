@@ -14,12 +14,15 @@ public sealed class AuthService
 {
     private readonly TaskDbContext _db;
     private readonly JwtService _jwt;
+    private readonly ChanDoMatKhau _chanDo;
     private readonly ILogger<AuthService> _log;
 
-    public AuthService(TaskDbContext db, JwtService jwt, ILogger<AuthService> log)
+    public AuthService(TaskDbContext db, JwtService jwt, ChanDoMatKhau chanDo,
+                       ILogger<AuthService> log)
     {
         _db = db;
         _jwt = jwt;
+        _chanDo = chanDo;
         _log = log;
     }
 
@@ -33,7 +36,7 @@ public sealed class AuthService
     /// </para>
     /// </summary>
     public async Task<KetQua<DangNhapResponse>> DangNhapAsync(
-        DangNhapRequest yeuCau, CancellationToken ct = default)
+        DangNhapRequest yeuCau, string? diaChiIp = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(yeuCau.Username) || string.IsNullOrWhiteSpace(yeuCau.Password))
         {
@@ -42,6 +45,15 @@ public sealed class AuthService
         }
 
         var username = yeuCau.Username.Trim();
+
+        // Chặn trước khi chạm tới database: đang bị chặn thì không tốn một lần băm BCrypt,
+        // cũng là cách để việc dò mật khẩu không còn làm nặng máy chủ.
+        if (_chanDo.ConBiChan(username, diaChiIp) is { } cho)
+        {
+            return KetQua<DangNhapResponse>.ThatBai(
+                $"Sai mật khẩu quá nhiều lần. Thử lại sau {Math.Ceiling(cho.TotalSeconds):0} giây.",
+                MaLoiChung.QuaNhieuYeuCau);
+        }
 
         var nguoiDung = await _db.Users
             .FirstOrDefaultAsync(u => u.Username == username, ct);
@@ -54,6 +66,9 @@ public sealed class AuthService
 
         if (nguoiDung is null || !dungMatKhau)
         {
+            // Đếm cả trường hợp không có tài khoản nào tên như vậy. Chỉ đếm khi tên có thật thì
+            // thời gian phản hồi của hai nhánh lại lệch nhau, đúng thứ đoạn trên vừa tránh.
+            _chanDo.GhiNhanSai(username, diaChiIp);
             _log.LogWarning("Đăng nhập thất bại cho tên: {Username}", username);
             return KetQua<DangNhapResponse>.ThatBai(
                 "Tên đăng nhập hoặc mật khẩu không đúng.", MaLoiChung.XacThucThatBai);
@@ -65,6 +80,10 @@ public sealed class AuthService
                 "Tài khoản đã bị ngừng hoạt động. Liên hệ quản trị viên để được mở lại.",
                 MaLoiChung.XacThucThatBai);
         }
+
+        // Đúng mật khẩu thì xoá bộ đếm. Nhờ vậy người gõ nhầm vài lần rồi gõ đúng không bao
+        // giờ bị chặn, và chỉ chuỗi sai LIÊN TIẾP mới dẫn tới chặn.
+        _chanDo.XoaDem(username, diaChiIp);
 
         _log.LogInformation("Đăng nhập thành công: {Username} ({VaiTro})",
             nguoiDung.Username, nguoiDung.Role);

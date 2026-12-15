@@ -19,6 +19,7 @@ import { AuthService } from './core/api.service';
             <small>{{ auth.nguoiDung()!.tenVaiTro }}</small>
           </span>
           <span class="chu-cai">{{ chuCai() }}</span>
+          <a routerLink="/doi-mat-khau" class="nut-tren">Đổi mật khẩu</a>
           <button (click)="auth.dangXuat()">Đăng xuất</button>
         </div>
       </header>
@@ -61,17 +62,21 @@ import { AuthService } from './core/api.service';
       border-radius: 50%; background: #334155; color: #e2e8f0;
       font-size: 13px; font-weight: 600; border: 1px solid #475569;
     }
-    header button {
+    header button, .nut-tren {
       background: rgb(255 255 255 / 6%); border: 1px solid #475569; color: #e2e8f0;
       padding: 7px 14px; border-radius: 8px; font-size: 13px; box-shadow: none;
     }
-    header button:hover { background: rgb(255 255 255 / 12%); border-color: #64748b; }
+    header button:hover, .nut-tren:hover { background: rgb(255 255 255 / 12%); border-color: #64748b; }
+    /* Thẻ a không có sẵn dáng nút như <button>, phải tự bỏ gạch chân và canh giữa chữ. */
+    .nut-tren { text-decoration: none; line-height: 1; display: inline-flex; align-items: center; }
 
     main { padding: 28px; max-width: 1280px; margin: 0 auto; }
 
     @media (max-width: 640px) {
       header { padding: 0 16px; }
       .nguoi { display: none; }
+      .ben-phai { gap: 8px; }
+      .nut-tren, header button { padding: 7px 10px; font-size: 12.5px; }
       main { padding: 18px 16px; }
     }
   `],
