@@ -7,8 +7,9 @@
 -- điểm duyệt — nên 25 không với tới. Script này xoá cả dữ liệu con, và bù lại phải
 -- chặt hơn: chỉ khớp ĐÚNG TỪNG TIÊU ĐỀ trong danh sách cố định dưới đây.
 --
--- Danh sách này phải trùng với BO_THU trong Tài liệu/cong_cu_kiem_thu/tao_nhiem_vu_thu.py.
--- Sửa một bên thì sửa cả bên kia.
+-- Danh sách này phải trùng với BO_THU trong BackEnd/kiem_thu/tao_nhiem_vu_thu.py.
+-- Sửa một bên thì sửa cả bên kia. Việc con do cấp giữa giao tiếp xuống mang đúng tiêu đề việc
+-- gốc, nên khớp theo tiêu đề là dọn được cả chuỗi (FK_TASKS_PARENT là ON DELETE SET NULL).
 --
 -- Vì sao phải dọn: nhiệm vụ còn mở cộng vào khối lượng việc đang gánh của người
 -- nhận, mà khối lượng là một thành phần chấm điểm của mô hình gợi ý; nhiệm vụ đã
@@ -45,6 +46,7 @@ BEGIN
            'Chuyển tầng truy cập dữ liệu sang truy vấn bất đồng bộ',
            'Bổ sung kiểm thử tự động cho luồng đăng nhập',
            'Tối ưu kích thước gói tải về của trang quản trị',
+           'Rà soát nhật ký lỗi của cổng thanh toán',
            'Sửa lỗi sai múi giờ khi hiển thị hạn hoàn thành',
            'Xây dựng dịch vụ gửi thông báo đẩy',
            'Tổ chức chương trình đào tạo hội nhập cho nhân viên mới',

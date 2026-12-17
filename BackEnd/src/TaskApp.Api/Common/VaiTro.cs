@@ -14,24 +14,47 @@ namespace TaskApp.Api.Common;
 /// </summary>
 public static class VaiTro
 {
-    /// <summary>Giám đốc — điều hành toàn công ty, giao việc cho mọi phòng.</summary>
+    /// <summary>
+    /// Giám đốc — đầu mọi chuỗi giao việc: tạo nhiệm vụ, giao cho mọi phòng, và DUYỆT kết quả
+    /// cuối cùng của cả nhánh. Không nhận việc của ai.
+    /// </summary>
     public const string GiamDoc = "DIRECTOR";
 
-    /// <summary>Trưởng phòng — quản một phòng, chỉ giao việc trong phòng mình.</summary>
+    /// <summary>
+    /// Trưởng phòng — nhận việc từ Giám đốc, giao tiếp xuống trong phòng mình, rồi TỔNG HỢP kết
+    /// quả cấp dưới trình lên Giám đốc. Không tự tạo nhiệm vụ gốc, không duyệt thay Giám đốc.
+    /// </summary>
     public const string TruongPhong = "DEPT_HEAD";
 
-    /// <summary>Trưởng nhóm — quản một nhóm, vừa giao vừa trực tiếp nhận việc.</summary>
+    /// <summary>Trưởng nhóm — như trưởng phòng nhưng ở phạm vi một nhóm.</summary>
     public const string TruongNhom = "TEAM_LEAD";
 
-    /// <summary>Nhân viên — nhận và thực hiện nhiệm vụ.</summary>
+    /// <summary>Nhân viên — nhận và thực hiện nhiệm vụ, không giao cho ai.</summary>
     public const string NhanVien = "EMPLOYEE";
 
     public static readonly string[] TatCa = { GiamDoc, TruongPhong, TruongNhom, NhanVien };
 
     /// <summary>
     /// Danh sách vai trò được phép giao việc, dạng chuỗi cho <c>[Authorize(Roles = ...)]</c>.
+    /// Gồm cả cấp giữa: họ không tạo nhiệm vụ gốc nhưng giao tiếp xuống từ việc mình nhận.
     /// </summary>
     public const string NhomGiaoViec = GiamDoc + "," + TruongPhong + "," + TruongNhom;
+
+    /// <summary>
+    /// Vai trò được TẠO nhiệm vụ gốc, dạng chuỗi cho <c>[Authorize(Roles = ...)]</c>. Chỉ Giám đốc.
+    ///
+    /// <para>
+    /// Từ 16/12/2026. Trước đó trưởng phòng, trưởng nhóm cũng tự tạo việc rồi giao cho nhân viên,
+    /// nên họ là người giao gốc và tự duyệt luôn — Giám đốc thì không có việc gì để duyệt. Nay mọi
+    /// chuỗi bắt đầu từ Giám đốc: cấp giữa chỉ giao tiếp xuống từ việc mình nhận
+    /// (NhiemVuService.GiaoTiepXuongAsync), tổng hợp rồi trình lên; Giám đốc duyệt cả nhánh
+    /// (XuLyNhiemVuService.DuyetBaoCaoAsync).
+    /// </para>
+    /// </summary>
+    public const string NhomTaoViec = GiamDoc;
+
+    /// <summary>Có được tạo nhiệm vụ gốc không. Xem <see cref="NhomTaoViec"/>.</summary>
+    public static bool CoTheTaoNhiemVu(string? vaiTro) => vaiTro is GiamDoc;
 
     /// <summary>Vai trò được phép quản trị danh mục, phòng ban, người dùng.</summary>
     public const string NhomQuanTri = GiamDoc + "," + TruongPhong;
@@ -53,7 +76,8 @@ public static class VaiTro
     /// Quy tắc là "cấp trên giao cho cấp dưới", không phải một danh sách cố định ai được
     /// nhận việc. Trưởng phòng vừa nhận việc từ Giám đốc vừa giao cho trưởng nhóm; trưởng
     /// nhóm vừa nhận từ trưởng phòng vừa giao cho nhân viên. Chỉ Giám đốc không nhận việc
-    /// của ai, và chỉ nhân viên không giao việc cho ai.
+    /// của ai, và chỉ nhân viên không giao việc cho ai. (Giao ở đây gồm cả giao tiếp xuống;
+    /// TẠO nhiệm vụ gốc thì chỉ Giám đốc — <see cref="NhomTaoViec"/>.)
     /// </para>
     /// <para>
     /// Đây mới là quy tắc về CẤP. Quy tắc về PHẠM VI (cùng phòng, cùng nhóm) nằm ở

@@ -54,13 +54,13 @@ public sealed class NhiemVuController : ControllerBase
         return TraVe(kq);
     }
 
-    /// <summary>Tạo nhiệm vụ mới. Chỉ MANAGER.</summary>
+    /// <summary>Tạo nhiệm vụ gốc. Chỉ Giám đốc — cấp giữa giao tiếp xuống từ việc mình nhận.</summary>
     /// <remarks>
     /// Trạng thái khởi tạo do server đặt: có <c>assigneeId</c> thì <c>DA_GIAO</c>,
     /// không thì <c>MOI_TAO</c>. Client không gửi trạng thái lên được.
     /// </remarks>
     [HttpPost]
-    [Authorize(Roles = VaiTro.NhomGiaoViec)]
+    [Authorize(Roles = VaiTro.NhomTaoViec)]
     [ProducesResponseType(typeof(NhiemVuChiTietDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

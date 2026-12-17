@@ -58,7 +58,8 @@ def tong_so(trang):
 
 cho_api()
 tk = {u: dang_nhap(u) for u in
-      ["giamdoc", "tp.phattrien", "tp.nhansu", "leader.be", "leader.fe", "nv.cuong", "nv.tuan"]}
+      ["giamdoc", "tp.phattrien", "tp.nhansu", "leader.be", "leader.fe", "nv.cuong", "nv.dung",
+       "nv.tuan"]}
 
 # ---------------------------------------------------------------------------
 # Kiểm dịch vụ nhúng trước khi chạy
@@ -105,8 +106,13 @@ for u, n in mong_doi.items():
 # ---------------------------------------------------------------------------
 # B. Danh sách người nhận được việc
 # ---------------------------------------------------------------------------
-nhan = {"giamdoc": set(range(2, 17)), "tp.phattrien": {5, 6, 7, 8, 9, 10, 11, 16},
-        "leader.be": {7, 8, 9, 16}}
+# 17–31 là 15 nhân viên thêm bằng 29_them_nhan_vien.sql (đợt tuyển 10–11/2026): Backend 17–19,
+# Frontend 20–23, Nhân sự 24–27, Hành chính - Kế toán 28–31.
+NV_MOI_BE, NV_MOI_FE = {17, 18, 19}, {20, 21, 22, 23}
+NV_MOI_NS, NV_MOI_HC = {24, 25, 26, 27}, {28, 29, 30, 31}
+nhan = {"giamdoc": set(range(2, 32)),
+        "tp.phattrien": {5, 6, 7, 8, 9, 10, 11, 16} | NV_MOI_BE | NV_MOI_FE,
+        "leader.be": {7, 8, 9, 16} | NV_MOI_BE}
 for u, ds in nhan.items():
     st, b = goi("GET", "/api/nguoi-dung/nhan-vien", tk[u])
     thuc = {x["id"] for x in b} if st == 200 else f"HTTP {st}"
@@ -154,22 +160,49 @@ def tao(u, assignee=None, tieu_de="Kiểm thử phân quyền"):
         DA_TAO.append((b["id"], u))
     return st, b
 
-st, b = tao("leader.be", 10)
-kiem("D  trưởng nhóm Backend giao cho người nhóm Frontend -> 400",
-     st == 400 and "trong nhóm mình" in loi(b), f"HTTP {st}: {loi(b)}")
-
-st, b = tao("leader.be", 2)
-kiem("D  trưởng nhóm giao ngược lên trưởng phòng -> 400",
-     st == 400 and "cấp dưới" in loi(b), f"HTTP {st}: {loi(b)}")
-
-st, b = tao("tp.phattrien", 12)
-kiem("D  trưởng phòng Phát triển giao cho người phòng Nhân sự -> 400",
-     st == 400 and "phòng khác" in loi(b), f"HTTP {st}: {loi(b)}")
-
+# Từ 16/12/2026 chỉ Giám đốc tạo nhiệm vụ gốc (VaiTro.NhomTaoViec). Cấp giữa giao việc bằng
+# giao tiếp xuống từ việc mình nhận, nên phạm vi giao việc của họ kiểm qua đường đó.
 st, b = tao("leader.be", 8)
-kiem("D  trưởng nhóm Backend giao cho Dung -> 201, tự gắn phòng 2 nhóm 1",
-     st == 201 and b["departmentId"] == 2 and b["teamId"] == 1 and b["statusCode"] == "DA_GIAO",
-     f"HTTP {st}" + (f", phòng {b.get('departmentId')} nhóm {b.get('teamId')} {b.get('statusCode')}" if st == 201 else f": {loi(b)}"))
+kiem("D  trưởng nhóm tạo nhiệm vụ gốc -> 403 (chỉ Giám đốc tạo)", st == 403, f"HTTP {st}: {loi(b)}")
+
+st, b = tao("tp.phattrien", 7)
+kiem("D  trưởng phòng tạo nhiệm vụ gốc -> 403", st == 403, f"HTTP {st}: {loi(b)}")
+
+
+def giao_tiep(u, cha_id, assignee, tieu_de="Kiểm thử phân quyền"):
+    st, b = goi("POST", f"/api/nhiem-vu/{cha_id}/giao-tiep-xuong", tk[u],
+                {"title": tieu_de, "description": "Dữ liệu kiểm thử, sẽ bị xoá khi nạp lại.",
+                 "priority": "LOW", "assigneeId": assignee})
+    if st == 201 and isinstance(b, dict) and b.get("id"):
+        DA_TAO.append((b["id"], u))
+    return st, b
+
+
+st, b = tao("giamdoc", 2)
+id_pt = b["id"] if st == 201 else None
+if id_pt:
+    st, b = giao_tiep("tp.phattrien", id_pt, 12)
+    kiem("D  trưởng phòng Phát triển giao tiếp cho người phòng Nhân sự -> 400",
+         st == 400 and "phòng khác" in loi(b), f"HTTP {st}: {loi(b)}")
+
+    st, b = giao_tiep("tp.phattrien", id_pt, 5)
+    id_be = b["id"] if st == 201 else None
+    kiem("D  trưởng phòng Phát triển giao tiếp cho trưởng nhóm Backend -> 201", st == 201,
+         f"HTTP {st}: {loi(b)}")
+
+    if id_be:
+        st, b = giao_tiep("leader.be", id_be, 10)
+        kiem("D  trưởng nhóm Backend giao tiếp cho người nhóm Frontend -> 400",
+             st == 400 and "trong nhóm mình" in loi(b), f"HTTP {st}: {loi(b)}")
+
+        st, b = giao_tiep("leader.be", id_be, 2)
+        kiem("D  trưởng nhóm giao ngược lên trưởng phòng -> 400",
+             st == 400 and "cấp dưới" in loi(b), f"HTTP {st}: {loi(b)}")
+
+        st, b = giao_tiep("leader.be", id_be, 8)
+        kiem("D  trưởng nhóm Backend giao tiếp cho Dung -> 201, tự gắn phòng 2 nhóm 1",
+             st == 201 and b["departmentId"] == 2 and b["teamId"] == 1 and b["statusCode"] == "DA_GIAO",
+             f"HTTP {st}" + (f", phòng {b.get('departmentId')} nhóm {b.get('teamId')} {b.get('statusCode')}" if st == 201 else f": {loi(b)}"))
 
 st, b = tao("giamdoc", 3)
 id_gd = b["id"] if st == 201 else None
@@ -183,21 +216,23 @@ if id_gd:
          st == 200 and b["departmentId"] == 4 and b["assigneeId"] == 14,
          f"HTTP {st}" + (f", phòng {b.get('departmentId')}" if st == 200 else f": {loi(b)}"))
 
-st, b = tao("leader.be")
+st, b = tao("giamdoc")
 id_nhap = b["id"] if st == 201 else None
 kiem("D  tạo không giao -> MOI_TAO", st == 201 and b["statusCode"] == "MOI_TAO", f"HTTP {st}")
 if id_nhap:
-    st, b = goi("POST", f"/api/nhiem-vu/{id_nhap}/giao", tk["leader.be"], {"assigneeId": 10})
-    kiem("D  giao nhiệm vụ nháp cho người ngoài nhóm -> 400", st == 400, f"HTTP {st}: {loi(b)}")
-    st, b = goi("POST", f"/api/nhiem-vu/{id_nhap}/giao", tk["leader.be"], {"assigneeId": 9})
+    st, b = goi("POST", f"/api/nhiem-vu/{id_nhap}/giao", tk["giamdoc"], {"assigneeId": 1})
+    kiem("D  giao nhiệm vụ nháp cho chính mình -> 400", st == 400 and "cấp dưới" in loi(b),
+         f"HTTP {st}: {loi(b)}")
+    st, b = goi("POST", f"/api/nhiem-vu/{id_nhap}/giao", tk["giamdoc"], {"assigneeId": 9})
     kiem("D  giao nhiệm vụ nháp cho Giang -> 200, phòng 2 nhóm 1",
          st == 200 and b["departmentId"] == 2 and b["teamId"] == 1, f"HTTP {st}")
 
 # ---------------------------------------------------------------------------
 # E. Tập ứng viên của AI khớp đúng phạm vi giao việc
 # ---------------------------------------------------------------------------
-for u, n, pham_vi in [("leader.be", 4, {7, 8, 9, 16}), ("tp.nhansu", 2, {12, 13}),
-                      ("giamdoc", 15, set(range(2, 17)))]:
+for u, n, pham_vi in [("leader.be", 7, {7, 8, 9, 16} | NV_MOI_BE),
+                      ("tp.nhansu", 6, {12, 13} | NV_MOI_NS),
+                      ("giamdoc", 30, set(range(2, 32)))]:
     st, b = goi("POST", "/api/goi-y/nguoi-thuc-hien", tk[u],
                 {"title": "Xây dựng API quản lý danh mục", "description": "ASP.NET Core và Oracle", "soLuong": 50})
     if st != 200:
@@ -208,7 +243,7 @@ for u, n, pham_vi in [("leader.be", 4, {7, 8, 9, 16}), ("tp.nhansu", 2, {12, 13}
          b["soUngVienTrongPhamVi"] == n and ids <= pham_vi,
          f"phạm vi {b['soUngVienTrongPhamVi']}, xét {b['soUngVienDaXet']}, id {sorted(ids)}")
     if u == "giamdoc":
-        phong_pt = {2, 5, 6, 7, 8, 9, 10, 11, 16}
+        phong_pt = {2, 5, 6, 7, 8, 9, 10, 11, 16} | NV_MOI_BE | NV_MOI_FE
         kiem("E  giamdoc: tầng 1 đoán việc ASP.NET Core thuộc phòng Phát triển, chỉ xét người phòng đó",
              b["suyLuanPhongBan"]["ketLuan"] == "CHAC_CHAN" and ids <= phong_pt and b["soUngVienDaXet"] < n,
              f"{b['suyLuanPhongBan']['ketLuan']}, xét {b['soUngVienDaXet']}, id {sorted(ids)}")
@@ -266,18 +301,20 @@ st, b = tao_thang("giamdoc", bang_luong)
 kiem("G  Giám đốc tạo việc bảng lương chưa giao -> AI gắn phòng Hành chính (4)",
      st == 201 and b["departmentId"] == 4, f"HTTP {st}, phòng {b.get('departmentId') if st == 201 else loi(b)}")
 
+# Trưởng nhóm không còn tạo được nhiệm vụ gốc, nên nhánh "phòng đoán ra ngoài phạm vi người tạo"
+# không còn đường vào từ API — Giám đốc thấy cả công ty.
 st, b = tao_thang("leader.be", bang_luong)
-kiem("G  Trưởng nhóm Backend tạo việc bảng lương -> phòng đoán ra ngoài phạm vi, KHÔNG gắn",
-     st == 201 and b["departmentId"] is None, f"HTTP {st}, phòng {b.get('departmentId') if st == 201 else loi(b)}")
+kiem("G  Trưởng nhóm Backend tạo việc bảng lương -> 403 (chỉ Giám đốc tạo)",
+     st == 403, f"HTTP {st}: {loi(b)}")
 
-st, b = tao_thang("tp.phattrien",
+st, b = tao_thang("giamdoc",
             {"title": "Tối ưu truy vấn báo cáo doanh thu trên Oracle",
              "description": "Câu truy vấn tổng hợp chạy chậm, cần xem kế hoạch thực thi và bổ sung chỉ mục."})
-kiem("G  Trưởng phòng Phát triển tạo việc Oracle -> gắn phòng 2 (nhóm Backend hoặc để trống)",
+kiem("G  Giám đốc tạo việc Oracle -> gắn phòng 2 (nhóm Backend hoặc để trống)",
      st == 201 and b["departmentId"] == 2 and b["teamId"] in (None, 1),
      f"HTTP {st}, phòng {b.get('departmentId')} nhóm {b.get('teamId')}" if st == 201 else loi(b))
 if st == 201:
-    st2, g = goi("POST", "/api/goi-y/nguoi-thuc-hien", tk["tp.phattrien"], {"taskId": b["id"], "soLuong": 3})
+    st2, g = goi("POST", "/api/goi-y/nguoi-thuc-hien", tk["giamdoc"], {"taskId": b["id"], "soLuong": 3})
     kiem("G  kỹ năng AI trích lúc tạo được lưu lại và dùng khi gợi ý",
          st2 == 200 and len(g["kyNangYeuCau"]) > 0 and all(k["nguon"] == "AI" for k in g["kyNangYeuCau"]),
          [k["ten"] + "/" + k["nguon"] for k in g["kyNangYeuCau"]] if st2 == 200 else st2)
@@ -597,6 +634,150 @@ if st == 201:
     # Gỡ hết tệp, nếu không thì don_dep() không xoá được nhiệm vụ này.
     for _t in _tep_da_tao:
         goi("DELETE", f"/api/tep/{_t}", tk["giamdoc"])
+
+# ---------------------------------------------------------------------------
+# N. Ai duyệt: cấp giữa tổng hợp rồi trình lên, người giao gốc duyệt cả nhánh
+# ---------------------------------------------------------------------------
+# Luật từ 16/12/2026. Trước đó người giao trực tiếp xác nhận luôn, nên trưởng phòng duyệt và chấm
+# điểm việc của nhân viên, còn Giám đốc chỉ duyệt bản tổng hợp. Nay:
+#   - cấp giữa KHÔNG xác nhận phần việc cấp dưới, chỉ trả lại được (khi việc cha còn mở);
+#   - cấp giữa trình việc của mình khi mọi việc con đã TRÌNH — chưa cần hoàn thành;
+#   - người giao gốc xác nhận một lần: cả nhánh hoàn thành, mỗi người một điểm riêng.
+# Chuỗi dựng ở đây: giám đốc -> tp.phattrien -> {Cường; leader.be -> Dung}.
+#
+# Các việc này có tiến độ và báo cáo nên API không xoá được. Tiêu đề bắt đầu bằng "Kiểm thử duyệt
+# nhánh" để 25_don_rac_kiem_thu.sql dọn cả dữ liệu con — để lại thì việc hoàn thành có điểm lọt
+# vào lịch sử mà phần AI dùng để chấm hiệu suất.
+
+
+def _trinh(task_id, u, noi_dung="Đã xong phần việc, kèm cách kiểm chứng."):
+    """Báo tiến độ 100% rồi trình lên."""
+    goi("POST", f"/api/nhiem-vu/{task_id}/tien-do", tk[u], {"progressPercent": 100, "content": "Xong."})
+    return goi("POST", f"/api/nhiem-vu/{task_id}/bao-cao", tk[u], {"content": noi_dung})
+
+
+def _chi_tiet(task_id, u):
+    """Chi tiết nhiệm vụ và id lần trình đang chờ (None nếu không có)."""
+    st, b = goi("GET", f"/api/nhiem-vu/{task_id}", tk[u])
+    if st != 200:
+        return {}, None
+    return b, next((x["id"] for x in b["danhSachBaoCao"] if x["reportStatus"] == "CHO_XAC_NHAN"), None)
+
+
+st, b = tao_thang("giamdoc", {"title": "Kiểm thử duyệt nhánh — gốc", "description": "luồng duyệt mới",
+                              "priority": "MEDIUM", "assigneeId": 2})
+_g = b["id"] if st == 201 else None
+_c1 = _c2 = _ch = None
+if _g:
+    st, b = goi("POST", f"/api/nhiem-vu/{_g}/giao-tiep-xuong", tk["tp.phattrien"],
+                {"title": "Kiểm thử duyệt nhánh — phần Cường", "priority": "MEDIUM", "assigneeId": 7})
+    _c1 = b.get("id") if st == 201 else None
+    st, b = goi("POST", f"/api/nhiem-vu/{_g}/giao-tiep-xuong", tk["tp.phattrien"],
+                {"title": "Kiểm thử duyệt nhánh — phần nhóm Backend", "priority": "MEDIUM", "assigneeId": 5})
+    _c2 = b.get("id") if st == 201 else None
+    if _c2:
+        st, b = goi("POST", f"/api/nhiem-vu/{_c2}/giao-tiep-xuong", tk["leader.be"],
+                    {"title": "Kiểm thử duyệt nhánh — phần Dung", "priority": "MEDIUM", "assigneeId": 8})
+        _ch = b.get("id") if st == 201 else None
+    kiem("N  dựng chuỗi giám đốc -> trưởng phòng -> {Cường; trưởng nhóm -> Dung}",
+         all((_c1, _c2, _ch)), f"con {_c1}, {_c2}, cháu {_ch}")
+
+if all((_g, _c1, _c2, _ch)):
+    goi("POST", f"/api/nhiem-vu/{_c1}/tiep-nhan", tk["nv.cuong"])
+    st, b = _trinh(_c1, "nv.cuong")
+    kiem("N  nhân viên đạt 100% rồi trình lên trưởng phòng -> 200", st == 200, f"HTTP {st}: {loi(b)[:60]}")
+
+    _, _bc1 = _chi_tiet(_c1, "tp.phattrien")
+    st, b = goi("POST", f"/api/bao-cao/{_bc1}/duyet", tk["tp.phattrien"], {"xacNhan": True, "qualityScore": 5})
+    kiem("N  trưởng phòng xác nhận hoàn thành việc của nhân viên -> 400 (duyệt cùng cả nhánh)",
+         st == 400 and "duyệt cùng cả nhánh" in loi(b), f"HTTP {st}: {loi(b)[:60]}")
+
+    st, b = goi("POST", f"/api/bao-cao/{_bc1}/duyet", tk["giamdoc"], {"xacNhan": True, "qualityScore": 5})
+    kiem("N  giám đốc duyệt thẳng việc con do người khác giao -> 403", st == 403, f"HTTP {st}")
+
+    st, b = goi("POST", f"/api/nhiem-vu/{_g}/bao-cao", tk["tp.phattrien"], {"content": "Tổng hợp."})
+    kiem("N  trưởng phòng trình khi nhánh nhóm Backend chưa trình -> 400",
+         st == 400 and "chưa trình lên" in loi(b), f"HTTP {st}: {loi(b)[:60]}")
+
+    goi("POST", f"/api/nhiem-vu/{_ch}/tiep-nhan", tk["nv.dung"])
+    _trinh(_ch, "nv.dung")
+    st, b = goi("POST", f"/api/nhiem-vu/{_c2}/tien-do", tk["leader.be"], {"progressPercent": 100})
+    kiem("N  trưởng nhóm tự báo tiến độ việc đã giao xuống -> 400", st == 400, f"HTTP {st}")
+    st, b = goi("POST", f"/api/nhiem-vu/{_c2}/bao-cao", tk["leader.be"], {"content": "Nhóm Backend xong."})
+    kiem("N  trưởng nhóm xác nhận tổng hợp khi việc con mới CHỜ, chưa hoàn thành -> 200",
+         st == 200, f"HTTP {st}: {loi(b)[:60]}")
+
+    st, b = goi("POST", f"/api/bao-cao/{_bc1}/duyet", tk["tp.phattrien"], {"xacNhan": False})
+    kiem("N  trả lại mà không nêu lý do -> 400", st == 400, f"HTTP {st}")
+    st, b = goi("POST", f"/api/bao-cao/{_bc1}/duyet", tk["tp.phattrien"],
+                {"xacNhan": False, "reviewNote": "Thiếu phần kiểm chứng."})
+    d, _ = _chi_tiet(_c1, "nv.cuong")
+    kiem("N  trưởng phòng trả lại phần việc nhân viên -> 200, việc con mở lại",
+         st == 200 and d.get("statusCode") == "YEU_CAU_BO_SUNG", f"HTTP {st}, {d.get('statusCode')}")
+    _trinh(_c1, "nv.cuong", "Đã bổ sung phần kiểm chứng.")
+
+    st, b = goi("POST", f"/api/nhiem-vu/{_g}/bao-cao", tk["tp.phattrien"], {"content": "Tổng hợp hai nhánh."})
+    kiem("N  trưởng phòng xác nhận tổng hợp và trình giám đốc -> 200", st == 200, f"HTTP {st}: {loi(b)[:60]}")
+
+    _, _bc1b = _chi_tiet(_c1, "tp.phattrien")
+    st, b = goi("POST", f"/api/bao-cao/{_bc1b}/duyet", tk["tp.phattrien"],
+                {"xacNhan": False, "reviewNote": "Trả lại sau khi đã trình."})
+    kiem("N  đã trình việc cha thì không trả lại phần việc bên dưới được -> 400",
+         st == 400 and "khoá theo" in loi(b), f"HTTP {st}: {loi(b)[:60]}")
+
+    d, _bcg = _chi_tiet(_g, "giamdoc")
+    pv = {x["taskId"]: x for x in d.get("phanViecTrongNhanh", [])}
+    kiem("N  chi tiết việc gốc liệt kê đủ ba phần việc của nhánh, đúng cấp, người duyệt là giám đốc",
+         set(pv) == {_c1, _c2, _ch} and pv[_c1]["cap"] == 1 and pv[_ch]["cap"] == 2
+         and all(x.get("baoCaoId") for x in pv.values()) and d.get("nguoiDuyetId") == 1,
+         f"{sorted(pv)}, người duyệt {d.get('nguoiDuyetId')}")
+
+    st, b = goi("POST", f"/api/bao-cao/{_bcg}/duyet", tk["giamdoc"],
+                {"xacNhan": True, "qualityScore": 5, "diemPhanViec": [{"taskId": 1, "qualityScore": 3}]})
+    kiem("N  chấm điểm cho nhiệm vụ ngoài nhánh -> 400", st == 400, f"HTTP {st}: {loi(b)[:60]}")
+
+    _diem = {_g: (5, 5), _c1: (4, 4), _c2: (3, 5), _ch: (5, 3)}
+    st, b = goi("POST", f"/api/bao-cao/{_bcg}/duyet", tk["giamdoc"],
+                {"xacNhan": True, "reviewNote": "Đạt.", "qualityScore": 5, "completionScore": 5,
+                 "diemPhanViec": [{"taskId": t, "qualityScore": q, "completionScore": c}
+                                  for t, (q, c) in _diem.items() if t != _g]})
+    kiem("N  giám đốc xác nhận cả nhánh -> 200", st == 200, f"HTTP {st}: {loi(b)[:60]}")
+
+    _ket = {}
+    for _t, (_q, _c) in _diem.items():
+        d, _ = _chi_tiet(_t, "giamdoc")
+        bc = next((x for x in d.get("danhSachBaoCao", []) if x["reportStatus"] == "DA_XAC_NHAN"), {})
+        _ket[_t] = (d.get("statusCode"), bc.get("qualityScore"), bc.get("completionScore"), bc.get("reviewerId"))
+    kiem("N  cả bốn phần việc HOAN_THANH, mỗi người đúng điểm của mình, người duyệt là giám đốc",
+         all(_ket[_t] == ("HOAN_THANH", q, c, 1) for _t, (q, c) in _diem.items()), _ket)
+
+# Đường trả lại từ trên xuống: giám đốc trả việc gốc, phần việc bên dưới vẫn khoá ở trạng thái chờ
+# cho tới khi trưởng phòng quyết định trả tiếp phần nào.
+st, b = tao_thang("giamdoc", {"title": "Kiểm thử duyệt nhánh — trả lại", "description": "trả lại từ trên",
+                              "priority": "LOW", "assigneeId": 2})
+_r = b["id"] if st == 201 else None
+if _r:
+    st, b = goi("POST", f"/api/nhiem-vu/{_r}/giao-tiep-xuong", tk["tp.phattrien"],
+                {"title": "Kiểm thử duyệt nhánh — trả lại, phần Cường", "priority": "LOW", "assigneeId": 7})
+    _cr = b.get("id") if st == 201 else None
+    if _cr:
+        goi("POST", f"/api/nhiem-vu/{_cr}/tiep-nhan", tk["nv.cuong"])
+        _trinh(_cr, "nv.cuong")
+        goi("POST", f"/api/nhiem-vu/{_r}/bao-cao", tk["tp.phattrien"], {"content": "Tổng hợp."})
+        _, _bcr = _chi_tiet(_r, "giamdoc")
+        st, b = goi("POST", f"/api/bao-cao/{_bcr}/duyet", tk["giamdoc"],
+                    {"xacNhan": False, "reviewNote": "Phần của Cường chưa đạt."})
+        d_r, _ = _chi_tiet(_r, "giamdoc")
+        d_c, _bccr = _chi_tiet(_cr, "tp.phattrien")
+        kiem("N  giám đốc yêu cầu bổ sung -> việc gốc mở lại, phần việc bên dưới vẫn chờ",
+             st == 200 and d_r.get("statusCode") == "YEU_CAU_BO_SUNG" and d_c.get("statusCode") == "CHO_XAC_NHAN",
+             f"HTTP {st}, gốc {d_r.get('statusCode')}, con {d_c.get('statusCode')}")
+        st, b = goi("POST", f"/api/bao-cao/{_bccr}/duyet", tk["tp.phattrien"],
+                    {"xacNhan": False, "reviewNote": "Giám đốc yêu cầu làm lại."})
+        kiem("N  việc gốc mở lại thì trưởng phòng trả tiếp xuống nhân viên được -> 200",
+             st == 200, f"HTTP {st}: {loi(b)[:60]}")
+    # Huỷ cả nhánh: lỡ chưa chạy script dọn thì việc dở cũng không cộng vào khối lượng của ai.
+    goi("POST", f"/api/nhiem-vu/{_r}/huy", tk["giamdoc"], {"lyDo": "Dọn sau kiểm thử.", "kemNhiemVuCon": True})
 
 # ---------------------------------------------------------------------------
 dat = sum(1 for d, _, _ in KET_QUA if d)

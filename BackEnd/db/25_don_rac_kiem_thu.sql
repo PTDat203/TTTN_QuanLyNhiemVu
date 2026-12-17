@@ -85,4 +85,38 @@ BEGIN
                        ' dong ky nang yeu cau. Con lai ' || (so_truoc - so_xoa) || ' nhiem vu.');
 END;
 /
+
+-- ---------------------------------------------------------------------------
+-- Mục N của kiem_thu_phan_quyen.py (thêm 16/12/2026) đi hết luồng duyệt: có tiến độ, báo cáo,
+-- điểm duyệt — nên khối trên không với tới. Những việc này xoá CẢ dữ liệu con, và bù lại chỉ
+-- khớp đúng tiền tố "Kiểm thử duyệt nhánh" mà riêng mục N dùng. Để lại thì việc hoàn thành có
+-- điểm lọt vào lịch sử mà phần AI dùng để chấm hiệu suất.
+-- Thứ tự xoá giữa cha và con không quan trọng: FK_TASKS_PARENT là ON DELETE SET NULL.
+-- ---------------------------------------------------------------------------
+DECLARE
+  TYPE t_id IS TABLE OF NUMBER;
+  ids t_id;
+  so_nv NUMBER := 0;
+BEGIN
+  SELECT t.ID BULK COLLECT INTO ids
+  FROM   TASKS t
+  WHERE  t.TITLE LIKE 'Kiểm thử duyệt nhánh%'
+  ORDER BY t.ID;
+
+  IF ids.COUNT = 0 THEN
+    DBMS_OUTPUT.PUT_LINE('Khong co nhiem vu nao cua muc N.');
+    RETURN;
+  END IF;
+
+  FORALL i IN 1 .. ids.COUNT DELETE FROM TASK_ATTACHMENTS     WHERE TASK_ID = ids(i);
+  FORALL i IN 1 .. ids.COUNT DELETE FROM TASK_REPORTS         WHERE TASK_ID = ids(i);
+  FORALL i IN 1 .. ids.COUNT DELETE FROM TASK_PROGRESS        WHERE TASK_ID = ids(i);
+  FORALL i IN 1 .. ids.COUNT DELETE FROM TASK_REQUIRED_SKILLS WHERE TASK_ID = ids(i);
+  FORALL i IN 1 .. ids.COUNT DELETE FROM TASKS                WHERE ID      = ids(i);
+  FOR i IN 1 .. ids.COUNT LOOP so_nv := so_nv + SQL%BULK_ROWCOUNT(i); END LOOP;
+
+  COMMIT;
+  DBMS_OUTPUT.PUT_LINE('Muc N: da xoa ' || so_nv || ' nhiem vu cung tien do, bao cao, tep.');
+END;
+/
 EXIT

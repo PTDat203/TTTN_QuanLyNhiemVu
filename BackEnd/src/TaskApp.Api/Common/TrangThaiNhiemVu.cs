@@ -96,6 +96,35 @@ public static class TrangThaiNhiemVu
            && !DaDung.Contains(trangThai, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Nhiem vu dang MO DE LAM VIEC: phan viec con thay doi duoc — them hay go tep dinh kem,
+    /// giao tiep xuong cap duoi.
+    ///
+    /// <para>Bon trang thai con lai deu KHOA, moi cai mot ly do:</para>
+    /// <list type="bullet">
+    ///   <item><b>CHO_XAC_NHAN</b>: da trinh cap tren duyet. Khoa de cap tren duyet dung bo minh
+    ///         chung da trinh, khong bi doi sau lung. Bi yeu cau bo sung thi mo lai.</item>
+    ///   <item><b>HOAN_THANH</b>: cap tren da xac nhan. Doi minh chung sau khi duyet la lam ket
+    ///         qua duyet mat can cu.</item>
+    ///   <item><b>TAM_DUNG</b>: nguoi tao da cho dung, nguoi thuc hien khong thao tac nua. Khong
+    ///         khoa thi dung mot viec dang cho duyet, sua minh chung, roi mo lai la lach duoc
+    ///         khoa CHO_XAC_NHAN.</item>
+    ///   <item><b>DA_HUY</b>: ket thuc.</item>
+    /// </list>
+    /// <para>
+    /// Khac <see cref="DangChay"/> dung o CHO_XAC_NHAN: viec dang cho duyet van "dang chay" (chua
+    /// dung, chua ket thuc) nhung khong con mo de sua. Them ngay 16/12/2026 — truoc do nguoi nhan
+    /// trinh duyet xong van go duoc tep va giao them viec con, nen cap tren co the duyet mot bo
+    /// minh chung khac voi cai da trinh.
+    /// </para>
+    /// </summary>
+    public static readonly string[] MoDeLamViec = { MoiTao, DaGiao, DangThucHien, YeuCauBoSung };
+
+    /// <summary>Nhiem vu co dang mo de lam viec khong. Xem <see cref="MoDeLamViec"/>.</summary>
+    public static bool DangMoDeLamViec(string? trangThai)
+        => !string.IsNullOrWhiteSpace(trangThai)
+           && MoDeLamViec.Contains(trangThai, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Cac trang thai duoc coi la "dang xu ly" khi dem khoi luong cong viec cua mot nhan su.
     /// Dung cho chuc nang AI goi y nguoi thuc hien (muc 8 cua DATABASE_SOURCE_OF_TRUTH).
     ///

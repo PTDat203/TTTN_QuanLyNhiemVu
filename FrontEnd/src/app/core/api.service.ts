@@ -6,6 +6,7 @@ import {
   BaoCao,
   DangNhapRequest,
   DangNhapResponse,
+  DiemPhanViec,
   GoiYResponse,
   KetQuaPhanTrang,
   NguoiDung,
@@ -52,6 +53,15 @@ export class AuthService {
     const vaiTro = this.nguoiDung()?.role;
     return !!vaiTro && VAI_TRO_GIAO_VIEC.includes(vaiTro);
   });
+
+  /** Giám đốc là cấp cao nhất: chỉ giao việc xuống, không ai giao việc cho giám đốc. */
+  readonly laGiamDoc = computed(() => this.nguoiDung()?.role === 'DIRECTOR');
+
+  /**
+   * Tạo được nhiệm vụ gốc: chỉ Giám đốc. Trưởng phòng, trưởng nhóm giao việc bằng cách giao
+   * tiếp xuống từ nhiệm vụ mình nhận (backend: VaiTro.NhomTaoViec).
+   */
+  readonly coTheTaoNhiemVu = this.laGiamDoc;
 
   get token(): string | null {
     return localStorage.getItem(KHOA_TOKEN);
@@ -205,8 +215,9 @@ export class NhiemVuService {
   }
 
   /**
-   * Duyệt báo cáo. Điểm chất lượng và mức hoàn thành (1..5) là dữ liệu mà AI dùng để chấm
-   * hiệu suất lịch sử — bỏ trống thì nhiệm vụ này không góp vào điểm đó.
+   * Xử lý một lần trình: người duyệt gốc xác nhận cả nhánh, hoặc người giao trực tiếp trả lại.
+   * Điểm chất lượng và mức hoàn thành (1..5) là dữ liệu AI dùng để chấm hiệu suất lịch sử;
+   * `diemPhanViec` là điểm của từng người bên dưới khi xác nhận cả nhánh.
    */
   duyetBaoCao(
     baoCaoId: number,
@@ -214,12 +225,14 @@ export class NhiemVuService {
     reviewNote?: string,
     qualityScore?: number | null,
     completionScore?: number | null,
+    diemPhanViec?: DiemPhanViec[],
   ): Observable<BaoCao> {
     return this.http.post<BaoCao>(`${API}/bao-cao/${baoCaoId}/duyet`, {
       xacNhan,
       reviewNote,
       qualityScore,
       completionScore,
+      diemPhanViec,
     });
   }
 

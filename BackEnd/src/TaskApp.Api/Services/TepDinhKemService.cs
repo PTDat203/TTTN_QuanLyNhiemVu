@@ -73,7 +73,10 @@ public sealed class TepDinhKemService
 
     private string GocTuyetDoi => Path.Combine(_moiTruong.ContentRootPath, ThuMucGoc);
 
-    /// <summary>Tải một tệp lên, gắn vào nhiệm vụ. Người gọi phải xem được nhiệm vụ đó.</summary>
+    /// <summary>
+    /// Tải một tệp lên, gắn vào nhiệm vụ. Người gọi phải xem được nhiệm vụ đó, và nhiệm vụ phải
+    /// còn mở để làm việc (<see cref="LyDoKhoaTep"/>).
+    /// </summary>
     public async Task<KetQua<TepDinhKemDto>> TaiLenAsync(
         long taskId, IFormFile tep, long userId, CancellationToken ct = default)
     {
@@ -90,6 +93,14 @@ public sealed class TepDinhKemService
         if (!tonTai) return KetQua<TepDinhKemDto>.KhongTimThay($"Không tìm thấy nhiệm vụ #{taskId}.");
         if (!duocXem)
             return KetQua<TepDinhKemDto>.KhongCoQuyen("Bạn không có quyền với nhiệm vụ này.");
+
+        // Kiểm khoá SAU quyền xem: người ngoài phạm vi chỉ nhận 403, không biết được trạng thái.
+        // Và TRƯỚC khi ghi đĩa, để không để lại tệp mồ côi khi bị từ chối.
+        var trangThai = await _db.Tasks.AsNoTracking()
+            .Where(t => t.Id == taskId).Select(t => t.StatusCode).FirstOrDefaultAsync(ct);
+        var khoa = LyDoKhoaTep(trangThai);
+        if (khoa is not null)
+            return KetQua<TepDinhKemDto>.ThatBai(khoa, MaLoiChung.ChuyenTrangThaiKhongHopLe);
 
         // Tên gốc chỉ giữ phần tên, bỏ mọi thành phần đường dẫn người dùng có thể nhét vào.
         var tenGoc = Path.GetFileName(tep.FileName);
@@ -177,20 +188,59 @@ public sealed class TepDinhKemService
             (luong, ban.FileName, ban.FileType ?? "application/octet-stream"));
     }
 
-    /// <summary>Gỡ một tệp. Chỉ người tải lên hoặc người tạo nhiệm vụ.</summary>
+    /// <summary>
+    /// Vì sao tệp của một nhiệm vụ ở trạng thái này không thêm hay gỡ được; <c>null</c> nếu được.
+    ///
+    /// <para>
+    /// Tệp đính kèm là minh chứng của kết quả, nên đi theo luật chung
+    /// <see cref="TrangThaiNhiemVu.MoDeLamViec"/>: chỉ đổi được khi nhiệm vụ còn mở để làm việc.
+    /// Áp cho MỌI người, kể cả người tạo — cấp trên muốn gửi thêm tài liệu thì chọn
+    /// "Yêu cầu bổ sung" trước, nhiệm vụ mở lại và tệp mở theo.
+    /// </para>
+    /// </summary>
+    private static string? LyDoKhoaTep(string? trangThai)
+    {
+        if (TrangThaiNhiemVu.DangMoDeLamViec(trangThai)) return null;
+
+        return trangThai switch
+        {
+            TrangThaiNhiemVu.ChoXacNhan =>
+                "Nhiệm vụ đã trình cấp trên duyệt nên tệp đính kèm đang khoá: không thêm hay gỡ " +
+                "được cho tới khi cấp trên duyệt xong. Nếu bị yêu cầu bổ sung thì sẽ mở lại.",
+            TrangThaiNhiemVu.HoanThanh =>
+                "Nhiệm vụ đã hoàn thành — tệp đính kèm là minh chứng đã được duyệt nên không " +
+                "thay đổi được nữa.",
+            TrangThaiNhiemVu.TamDung =>
+                "Nhiệm vụ đang tạm dừng nên tệp đính kèm đang khoá. Mở lại nhiệm vụ rồi mới thêm " +
+                "hay gỡ tệp.",
+            _ =>
+                $"Nhiệm vụ đang ở \"{TrangThaiNhiemVu.TenHienThi(trangThai)}\" nên không thêm hay " +
+                "gỡ tệp được."
+        };
+    }
+
+    /// <summary>
+    /// Gỡ một tệp. Chỉ người tải lên hoặc người tạo nhiệm vụ, và chỉ khi nhiệm vụ còn mở để làm
+    /// việc (<see cref="LyDoKhoaTep"/>).
+    /// </summary>
     public async Task<KetQua> XoaAsync(long tepId, long userId, CancellationToken ct = default)
     {
         var ban = await _db.TaskAttachments.FirstOrDefaultAsync(a => a.Id == tepId, ct);
         if (ban is null) return KetQua.KhongTimThay($"Không tìm thấy tệp #{tepId}.");
 
-        var nguoiTaoNhiemVu = await _db.Tasks.AsNoTracking()
-            .Where(t => t.Id == ban.TaskId).Select(t => (long?)t.CreatorId).FirstOrDefaultAsync(ct);
+        var nhiemVu = await _db.Tasks.AsNoTracking()
+            .Where(t => t.Id == ban.TaskId)
+            .Select(t => new { t.CreatorId, t.StatusCode })
+            .FirstOrDefaultAsync(ct);
 
-        if (ban.UploadedBy != userId && nguoiTaoNhiemVu != userId)
+        if (ban.UploadedBy != userId && nhiemVu?.CreatorId != userId)
         {
             return KetQua.KhongCoQuyen(
                 "Chỉ người tải tệp lên hoặc người tạo nhiệm vụ mới được gỡ tệp này.");
         }
+
+        var khoa = LyDoKhoaTep(nhiemVu?.StatusCode);
+        if (khoa is not null) return KetQua.ThatBai(khoa, MaLoiChung.ChuyenTrangThaiKhongHopLe);
 
         // Xoá bản ghi trước, tệp sau. Ngược lại mà lưu hỏng thì còn bản ghi trỏ vào hư không.
         _db.TaskAttachments.Remove(ban);

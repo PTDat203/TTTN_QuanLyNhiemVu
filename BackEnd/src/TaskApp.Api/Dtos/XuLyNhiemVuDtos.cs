@@ -17,12 +17,16 @@ public sealed class GuiBaoCaoRequest
     public string Content { get; set; } = string.Empty;
 }
 
-/// <summary>Người giao duyệt một báo cáo: xác nhận hoặc từ chối.</summary>
+/// <summary>
+/// Xử lý một lần trình: người duyệt gốc xác nhận cả nhánh, hoặc người giao trực tiếp trả lại.
+/// </summary>
 public sealed class DuyetBaoCaoRequest
 {
     /// <summary>
-    /// <c>true</c> = xác nhận, nhiệm vụ chuyển sang HOAN_THANH.
-    /// <c>false</c> = từ chối, nhiệm vụ chuyển sang YEU_CAU_BO_SUNG.
+    /// <c>true</c> = xác nhận hoàn thành: nhiệm vụ gốc VÀ mọi phần việc đang chờ bên dưới chuyển
+    /// sang HOAN_THANH. Chỉ người tạo nhiệm vụ gốc, chỉ trên nhiệm vụ gốc.
+    /// <c>false</c> = trả lại, nhiệm vụ chuyển sang YEU_CAU_BO_SUNG. Người giao trực tiếp ở mọi
+    /// cấp đều làm được.
     /// </summary>
     public bool XacNhan { get; set; }
 
@@ -39,5 +43,24 @@ public sealed class DuyetBaoCaoRequest
     public int? QualityScore { get; set; }
 
     /// <summary>Mức đáp ứng đủ yêu cầu, thang 1..5. Không bắt buộc.</summary>
+    public int? CompletionScore { get; set; }
+
+    /// <summary>
+    /// Điểm của từng phần việc cấp dưới trong nhánh, khi xác nhận nhiệm vụ gốc. Hai trường điểm ở
+    /// trên là của người nhận nhiệm vụ gốc; mỗi phần tử ở đây là của một người bên dưới. Phần việc
+    /// không có trong danh sách thì vẫn hoàn thành, chỉ là không có điểm.
+    /// </summary>
+    public List<DiemPhanViecRequest>? DiemPhanViec { get; set; }
+}
+
+/// <summary>Điểm cho một phần việc cấp dưới, chấm lúc duyệt cả nhánh.</summary>
+public sealed class DiemPhanViecRequest
+{
+    public long TaskId { get; set; }
+
+    /// <summary>Chất lượng kết quả, thang 1..5.</summary>
+    public int? QualityScore { get; set; }
+
+    /// <summary>Mức đáp ứng đủ yêu cầu, thang 1..5.</summary>
     public int? CompletionScore { get; set; }
 }

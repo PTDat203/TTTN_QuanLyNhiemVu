@@ -14,17 +14,17 @@ export const guardDangNhap: CanActivateFn = () => {
 };
 
 /**
- * Chặn route chỉ dành cho người được giao việc cho người khác (Giám đốc, trưởng phòng,
- * trưởng nhóm).
+ * Chặn màn tạo nhiệm vụ với người không tạo được nhiệm vụ gốc — chỉ Giám đốc tạo được.
+ * Trưởng phòng, trưởng nhóm giao việc bằng nút "Giao cho cấp dưới" ở màn chi tiết.
  *
  * Đây chỉ là lớp che giao diện cho đỡ rối. Quyền thật vẫn do backend quyết định —
  * mọi endpoint đều tự kiểm vai trò và phạm vi, nên chặn ở frontend không phải biện pháp bảo mật.
  */
-export const guardGiaoViec: CanActivateFn = () => {
+export const guardTaoNhiemVu: CanActivateFn = () => {
   const auth = inject(AuthService);
   const router = inject(Router);
 
-  if (auth.coTheGiaoViec()) return true;
+  if (auth.coTheTaoNhiemVu()) return true;
 
   router.navigate(['/nhiem-vu']);
   return false;

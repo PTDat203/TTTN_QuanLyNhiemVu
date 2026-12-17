@@ -179,6 +179,40 @@ public static class PhamViToChuc
     private sealed record MatXich(long Id, long CreatorId, long? AssigneeId);
 
     /// <summary>
+    /// Nhiệm vụ gốc của chuỗi chứa <paramref name="taskId"/>, và người tạo nó — người DUYỆT kết
+    /// quả của cả chuỗi.
+    ///
+    /// <para>
+    /// Luật duyệt từ 16/12/2026: cấp giữa (trưởng phòng, trưởng nhóm) không duyệt phần việc cấp
+    /// dưới; họ tổng hợp rồi trình lên. Chỉ người giao gốc xác nhận hoàn thành, một lần cho cả
+    /// nhánh. Vì chỉ Giám đốc tạo được nhiệm vụ gốc (<see cref="VaiTro.NhomTaoViec"/>), người này
+    /// trên thực tế là Giám đốc; dữ liệu cũ do cấp giữa tự tạo thì vẫn là người đã tạo nó.
+    /// </para>
+    /// </summary>
+    /// <returns><c>null</c> nếu nhiệm vụ không tồn tại.</returns>
+    public static async Task<(long GocId, long NguoiDuyetId)?> TimGocAsync(
+        TaskDbContext db, long taskId, CancellationToken ct, int doSauToiDa = 10)
+    {
+        var hienTai = await db.Tasks.AsNoTracking()
+            .Where(t => t.Id == taskId)
+            .Select(t => new { t.Id, t.CreatorId, t.ParentTaskId })
+            .FirstOrDefaultAsync(ct);
+        if (hienTai is null) return null;
+
+        for (var i = 0; i < doSauToiDa && hienTai.ParentTaskId is { } chaId; i++)
+        {
+            var cha = await db.Tasks.AsNoTracking()
+                .Where(t => t.Id == chaId)
+                .Select(t => new { t.Id, t.CreatorId, t.ParentTaskId })
+                .FirstOrDefaultAsync(ct);
+            if (cha is null) break;
+            hienTai = cha;
+        }
+
+        return (hienTai.Id, hienTai.CreatorId);
+    }
+
+    /// <summary>
     /// Kiểm người giao có giao được việc cho người nhận không.
     /// Được thì trả về người nhận; không thì trả về lý do để hiện cho người dùng.
     /// </summary>

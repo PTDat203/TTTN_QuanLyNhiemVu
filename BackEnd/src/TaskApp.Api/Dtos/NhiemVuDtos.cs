@@ -72,8 +72,28 @@ public class NhiemVuTomTatDto
     /// <summary>Quá hạn mà chưa hoàn thành.</summary>
     public bool QuaHan { get; set; }
 
-    /// <summary>Phần trăm tiến độ mới nhất, lấy từ bản ghi TASK_PROGRESS gần nhất.</summary>
+    /// <summary>
+    /// Phần trăm tiến độ hiện tại: số tự báo mới nhất trong TASK_PROGRESS, hoặc — khi
+    /// <see cref="LaTongHop"/> — số tổng hợp từ các việc con (Services/TienDoTongHop).
+    /// </summary>
     public int? TienDoPhanTram { get; set; }
+
+    /// <summary>
+    /// Đã giao xuống cấp dưới: tiến độ là số tổng hợp từ việc con, người nhận không tự báo nữa.
+    /// </summary>
+    public bool LaTongHop { get; set; }
+
+    /// <summary>Số việc con chưa huỷ. Chỉ có nghĩa khi <see cref="LaTongHop"/>.</summary>
+    public int SoViecCon { get; set; }
+
+    /// <summary>Số việc con đã được duyệt hoàn thành. Chỉ có nghĩa khi <see cref="LaTongHop"/>.</summary>
+    public int SoViecConXong { get; set; }
+
+    /// <summary>
+    /// Số việc con đã trình lên (đang chờ hoặc đã hoàn thành) — đủ hết thì người nhận xác nhận
+    /// tổng hợp và trình lên được. Chỉ có nghĩa khi <see cref="LaTongHop"/>.
+    /// </summary>
+    public int SoViecConDaTrinh { get; set; }
 
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
@@ -89,6 +109,20 @@ public sealed class NhiemVuConDto
     public string TenTrangThai { get; set; } = string.Empty;
     public long? AssigneeId { get; set; }
     public string? TenNguoiThucHien { get; set; }
+
+    /// <summary>
+    /// Phần việc con này góp vào tiến độ việc cha: hoàn thành tính 100%, còn lại là tiến độ hiện
+    /// tại của nó. Rỗng khi đã huỷ (không tính) hoặc chưa báo lần nào.
+    /// </summary>
+    public int? TienDoPhanTram { get; set; }
+
+    /// <summary>
+    /// Lần trình gần nhất của phần việc con (nội dung, lúc trình, trạng thái duyệt). Để người giao
+    /// thấy ngay cấp dưới đã làm gì mà tổng hợp lên, không phải mở từng việc. Rỗng khi chưa trình.
+    /// </summary>
+    public string? NoiDungBaoCao { get; set; }
+    public DateTime? BaoCaoLuc { get; set; }
+    public string? TrangThaiBaoCao { get; set; }
 }
 
 public sealed class NhiemVuChiTietDto : NhiemVuTomTatDto
@@ -105,8 +139,29 @@ public sealed class NhiemVuChiTietDto : NhiemVuTomTatDto
     public long? ParentTaskId { get; set; }
     public string? TieuDeNhiemVuCha { get; set; }
 
+    /// <summary>
+    /// Trạng thái nhiệm vụ cha. Người giao trực tiếp chỉ trả lại được phần việc cấp dưới khi việc
+    /// cha còn mở — đã trình việc cha lên rồi thì phần việc bên dưới khoá theo.
+    /// </summary>
+    public string? TrangThaiNhiemVuCha { get; set; }
+
+    /// <summary>
+    /// Người DUYỆT kết quả của cả chuỗi: người tạo nhiệm vụ gốc (thường là Giám đốc). Cấp giữa
+    /// chỉ tổng hợp và trình lên; xác nhận hoàn thành chỉ người này làm, một lần cho cả nhánh.
+    /// </summary>
+    public long NguoiDuyetId { get; set; }
+    public string? TenNguoiDuyet { get; set; }
+
     /// <summary>Các nhiệm vụ con đã giao tiếp xuống.</summary>
     public IReadOnlyList<NhiemVuConDto> NhiemVuCon { get; set; } = Array.Empty<NhiemVuConDto>();
+
+    /// <summary>
+    /// Mọi phần việc bên dưới (mọi cấp, trừ nhánh đã huỷ), kèm lần trình đang chờ của từng phần.
+    /// Chỉ điền cho nhiệm vụ GỐC đang chờ duyệt: người duyệt đọc báo cáo và chấm điểm từng người
+    /// trước khi xác nhận cả nhánh. Rỗng ở mọi trường hợp khác.
+    /// </summary>
+    public IReadOnlyList<PhanViecTrongNhanhDto> PhanViecTrongNhanh { get; set; } =
+        Array.Empty<PhanViecTrongNhanhDto>();
 
     /// <summary>Các trạng thái hợp lệ có thể chuyển tới từ trạng thái hiện tại.</summary>
     public IReadOnlyList<string> TrangThaiKeTiep { get; set; } = Array.Empty<string>();
@@ -114,6 +169,30 @@ public sealed class NhiemVuChiTietDto : NhiemVuTomTatDto
     public IReadOnlyList<TienDoDto> LichSuTienDo { get; set; } = Array.Empty<TienDoDto>();
     public IReadOnlyList<BaoCaoDto> DanhSachBaoCao { get; set; } = Array.Empty<BaoCaoDto>();
     public IReadOnlyList<TepDinhKemDto> TepDinhKem { get; set; } = Array.Empty<TepDinhKemDto>();
+}
+
+/// <summary>Một phần việc trong nhánh dưới nhiệm vụ gốc — một dòng ở màn duyệt cả nhánh.</summary>
+public sealed class PhanViecTrongNhanhDto
+{
+    public long TaskId { get; set; }
+    public long? ParentTaskId { get; set; }
+
+    /// <summary>Cách nhiệm vụ gốc mấy cấp: con trực tiếp là 1, cháu là 2.</summary>
+    public int Cap { get; set; }
+
+    public string Title { get; set; } = string.Empty;
+    public string StatusCode { get; set; } = string.Empty;
+    public string TenTrangThai { get; set; } = string.Empty;
+    public long? AssigneeId { get; set; }
+    public string? TenNguoiThucHien { get; set; }
+
+    /// <summary>Còn việc con bên dưới — phần việc này là bản tổng hợp của cấp dưới.</summary>
+    public bool LaTongHop { get; set; }
+
+    /// <summary>Lần trình đang chờ. Rỗng nếu phần việc chưa trình hoặc đã hoàn thành.</summary>
+    public long? BaoCaoId { get; set; }
+    public string? NoiDungBaoCao { get; set; }
+    public DateTime? TrinhLuc { get; set; }
 }
 
 /// <summary>Một lần cập nhật tiến độ.</summary>

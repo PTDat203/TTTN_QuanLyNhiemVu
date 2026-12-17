@@ -5,8 +5,8 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService, GoiYService, NhiemVuService } from '../core/api.service';
 import {
-  GoiYResponse, MAU_TRANG_THAI, MaTrangThai, MucUuTien, NguoiDung, NhiemVuChiTiet, NhiemVuCon,
-  TepDinhKem, UngVien,
+  BaoCao, DiemPhanViec, GoiYResponse, MAU_TRANG_THAI, MaTrangThai, MucUuTien, NguoiDung, NhiemVuChiTiet,
+  NhiemVuCon, PhanViecTrongNhanh, TepDinhKem, UngVien,
 } from '../core/models';
 
 @Component({
@@ -80,6 +80,55 @@ import {
               </div>
             }
 
+            <!-- Luồng trình duyệt: mỗi chặng một hộp nói rõ đang ở đâu, chờ ai, vì sao nút
+                 biến mất. Dùng lại khung .bao-dung, chỉ đổi màu. -->
+            @if (nv()!.statusCode === 'HOAN_THANH') {
+              <div class="bao-dung xong">
+                <strong>Nhiệm vụ đã hoàn thành</strong>
+                @if (baoCaoDaDuyet(); as bc) {
+                  <p class="boi">
+                    {{ bc.tenNguoiDuyet }} xác nhận · {{ bc.reviewedAt | date: 'dd/MM/yyyy HH:mm' }}
+                  </p>
+                }
+              </div>
+            }
+            @if (laNguoiThucHien() && nv()!.statusCode === 'CHO_XAC_NHAN') {
+              <div class="bao-dung cho">
+                @if (laGoc()) {
+                  <strong>Đã trình cấp trên duyệt</strong>
+                  <p class="ly-do">Đang chờ {{ nv()!.tenNguoiTao }} xác nhận.</p>
+                } @else {
+                  <!-- Việc con: người giao trực tiếp không duyệt, họ gộp vào bản tổng hợp rồi
+                       trình tiếp; người duyệt gốc xác nhận cả nhánh một lần. -->
+                  <strong>Đã trình lên {{ nv()!.tenNguoiTao }}</strong>
+                  <p class="ly-do">
+                    {{ nv()!.tenNguoiTao }} tổng hợp cùng các phần việc khác rồi trình lên
+                    {{ nv()!.tenNguoiDuyet }} duyệt cả nhánh.
+                  </p>
+                }
+                <p class="boi">
+                  Trong lúc chờ, nhiệm vụ bị khoá: không báo cáo tiến độ, không thêm hay gỡ tệp.
+                  Bị trả lại thì nhiệm vụ mở lại.
+                </p>
+              </div>
+            }
+            @if (laNguoiThucHien() && nv()!.statusCode === 'YEU_CAU_BO_SUNG') {
+              <div class="bao-dung">
+                <strong>{{ baoCaoBiTraLai()?.tenNguoiDuyet ?? 'Cấp trên' }} yêu cầu bổ sung</strong>
+                @if (baoCaoBiTraLai(); as bc) {
+                  <p class="ly-do">{{ bc.reviewNote }}</p>
+                  <p class="boi">
+                    {{ bc.tenNguoiDuyet }} · {{ bc.reviewedAt | date: 'dd/MM/yyyy HH:mm' }}
+                  </p>
+                }
+                <p class="boi">
+                  {{ nv()!.laTongHop
+                    ? 'Mở phần việc cần sửa ở khối Chuỗi giao việc để trả lại cho cấp dưới, hoặc giao thêm việc mới; mọi phần việc đã trình lại thì xác nhận tổng hợp và trình lại.'
+                    : 'Sửa xong thì báo cáo tiến độ lại — đạt 100% sẽ trình lại được.' }}
+                </p>
+              </div>
+            }
+
             @if (coTheGiao()) {
               <div class="hanh-dong">
                 <select [(ngModel)]="nguoiNhanId">
@@ -137,7 +186,10 @@ import {
               <div class="hanh-dong doc khung">
                 <p class="nhac">
                   Tạo một nhiệm vụ con giao xuống cấp dưới. Nhiệm vụ này vẫn thuộc trách
-                  nhiệm của bạn và sẽ tự chuyển sang <strong>Đang thực hiện</strong>.
+                  nhiệm của bạn, nhưng từ đây bạn <strong>không tự báo tiến độ</strong> nữa: tiến
+                  độ tổng hợp từ các nhiệm vụ con. Cấp dưới làm xong thì trình lên bạn; đủ hết thì
+                  bạn xác nhận tổng hợp và trình lên. <strong>{{ nv()!.tenNguoiDuyet }}</strong>
+                  duyệt và chấm điểm cả nhánh.
                 </p>
 
                 <label>
@@ -229,28 +281,56 @@ import {
                 <div class="hang">
                   <button class="phu-nhat" (click)="dongKhung()">Huỷ bỏ</button>
                   <button class="nut-chinh" [disabled]="!gtNguoiNhanId" (click)="giaoTiepXuong()">
-                    Nhận và giao xuống
+                    {{ nv()!.statusCode === 'DA_GIAO' ? 'Nhận và giao xuống' : 'Giao xuống' }}
                   </button>
                 </div>
               </div>
             }
 
-            <!-- Hai việc người thực hiện làm được, gập lại thành hai nút. Mở cả hai biểu
-                 mẫu cùng lúc thì màn hình rối mà người dùng mỗi lần chỉ làm một việc. -->
-            @if (coTheCapNhatTienDo() || coTheBaoCao()) {
+            <!-- Việc của người thực hiện. Tự làm: báo cáo tiến độ, đạt 100% thì trình. Đã giao
+                 xuống cấp dưới: KHÔNG tự báo nữa — tiến độ tổng hợp từ việc con; cấp dưới trình
+                 lên, đủ hết thì người nhận xác nhận tổng hợp (trình chính việc này lên). Cấp giữa
+                 không duyệt; người tạo nhiệm vụ gốc duyệt cả nhánh. Luật thật ở backend
+                 (XuLyNhiemVuService, TienDoTongHop). -->
+            @if (dangLamViec()) {
+              @if (nv()!.laTongHop) {
+                <p class="mo">
+                  Đã giao xuống cấp dưới — tiến độ tổng hợp tự động từ {{ nv()!.soViecCon }} nhiệm
+                  vụ con: <strong>{{ nv()!.tienDoPhanTram ?? 0 }}%</strong>,
+                  {{ nv()!.soViecConDaTrinh ?? 0 }}/{{ nv()!.soViecCon }} đã trình lên bạn.
+                </p>
+              }
               <div class="nhom-nut">
                 @if (coTheCapNhatTienDo()) {
                   <button [class.dang-mo]="khungMo() === 'tien-do'" (click)="moKhung('tien-do')">
-                    Cập nhật tiến độ
+                    Báo cáo tiến độ
                   </button>
                 }
-                @if (coTheBaoCao()) {
-                  <button class="nut-chinh" [class.dang-mo]="khungMo() === 'bao-cao'"
-                          (click)="moKhung('bao-cao')">
-                    Báo cáo kết quả
+                @if (coTheGiaoTiepXuong()) {
+                  <button [class.dang-mo]="khungMo() === 'giao-tiep'" (click)="moKhungGiaoTiep()">
+                    {{ nv()!.laTongHop ? 'Giao thêm cho cấp dưới' : 'Giao cho cấp dưới' }}
+                  </button>
+                }
+                @if (hienNutTrinh()) {
+                  <button class="nut-chinh" [class.dang-mo]="khungMo() === 'trinh-duyet'"
+                          [disabled]="!coTheTrinhDuyet()" (click)="moKhung('trinh-duyet')">
+                    {{ nv()!.laTongHop ? 'Xác nhận tổng hợp & trình lên' : 'Trình cấp trên duyệt' }}
                   </button>
                 }
               </div>
+              @if (nv()!.laTongHop) {
+                @if (!coTheTrinhDuyet()) {
+                  <p class="mo nho">
+                    Còn {{ nhiemVuConChuaTrinh().length }} nhiệm vụ con chưa trình lên (khối Chuỗi
+                    giao việc). Cấp dưới trình đủ thì bấm được Xác nhận tổng hợp.
+                  </p>
+                }
+              } @else if (nv()!.statusCode === 'DANG_THUC_HIEN' && !daDu100()) {
+                <p class="mo nho">
+                  Tiến độ hiện tại {{ nv()!.tienDoPhanTram ?? 0 }}%. Báo cáo đạt 100% thì hiện
+                  nút Trình cấp trên duyệt.
+                </p>
+              }
             }
 
             @if (coTheCapNhatTienDo() && khungMo() === 'tien-do') {
@@ -264,62 +344,176 @@ import {
                   rows="2"
                   placeholder="Mô tả công việc đã làm…"
                 ></textarea>
+                <p class="mo nho">
+                  Mỗi lần báo cáo thêm một dòng vào lịch sử, số mới nhất là tiến độ hiện tại.
+                </p>
                 <div class="hang">
                   <button class="phu-nhat" (click)="dongKhung()">Huỷ</button>
-                  <button class="nut-chinh" (click)="capNhatTienDo()">Lưu tiến độ</button>
+                  <button class="nut-chinh" (click)="capNhatTienDo()">Gửi báo cáo tiến độ</button>
                 </div>
               </div>
             }
 
-            @if (coTheBaoCao() && khungMo() === 'bao-cao') {
+            @if (coTheTrinhDuyet() && khungMo() === 'trinh-duyet') {
               <div class="hanh-dong doc khung">
+                @if (nv()!.laTongHop) {
+                  <p class="nhac">
+                    Xác nhận các phần việc cấp dưới đã trình là đủ, và trình bản tổng hợp lên
+                    <strong>{{ nv()!.tenNguoiTao }}</strong>. Từ lúc trình, nhiệm vụ này và mọi phần
+                    việc bên dưới bị khoá cho tới khi cấp trên xử lý.
+                    @if (nv()!.tenNguoiTao !== nv()!.tenNguoiDuyet) {
+                      {{ nv()!.tenNguoiTao }} tổng hợp tiếp rồi trình lên
+                      {{ nv()!.tenNguoiDuyet }} duyệt cả nhánh.
+                    } @else {
+                      {{ nv()!.tenNguoiDuyet }} đọc từng phần việc và chấm điểm từng người.
+                    }
+                  </p>
+                } @else {
+                  <p class="nhac">
+                    Trình kết quả lên <strong>{{ nv()!.tenNguoiTao }}</strong>. Từ lúc trình,
+                    nhiệm vụ bị khoá cho tới khi cấp trên xử lý — kiểm lại tệp đính kèm trước khi
+                    bấm.
+                  </p>
+                }
                 <textarea
                   [(ngModel)]="noiDungBaoCao"
                   rows="3"
-                  placeholder="Nội dung báo cáo kết quả…"
+                  [placeholder]="nv()!.laTongHop
+                    ? 'Tổng hợp kết quả: các phần việc đã làm gì, còn lưu ý gì…'
+                    : 'Tóm tắt kết quả: đã làm gì, kiểm chứng thế nào…'"
                 ></textarea>
                 <div class="hang">
                   <button class="phu-nhat" (click)="dongKhung()">Huỷ</button>
-                  <button class="nut-chinh" (click)="guiBaoCao()">Gửi báo cáo kết quả</button>
+                  <button class="nut-chinh" [disabled]="!noiDungBaoCao.trim()" (click)="trinhDuyet()">
+                    {{ nv()!.laTongHop ? 'Xác nhận tổng hợp và trình lên' : 'Xác nhận trình duyệt' }}
+                  </button>
                 </div>
               </div>
             }
 
+            <!-- Người duyệt gốc: xác nhận một lần cho cả nhánh, chấm điểm từng người. Khớp
+                 XuLyNhiemVuService.DuyetBaoCaoAsync. -->
             @if (coTheDuyet()) {
               <div class="hanh-dong doc">
-                <p class="mo">Có báo cáo đang chờ bạn duyệt.</p>
+                <p class="mo">
+                  {{ nv()!.tenNguoiThucHien }} đã trình {{ nv()!.laTongHop ? 'bản tổng hợp' : 'kết quả' }},
+                  chờ bạn duyệt:
+                </p>
+                @if (baoCaoDangCho(); as bc) {
+                  <blockquote class="trich-bc">
+                    {{ bc.content }}
+                    <small>
+                      {{ bc.createdAt | date: 'dd/MM/yyyy HH:mm' }} · tiến độ {{ nv()!.tienDoPhanTram ?? 0 }}%
+                    </small>
+                  </blockquote>
+                }
+                <!-- Cùng luật với lúc trình. Chỉ còn gặp ở việc đã trình từ trước khi có luật. -->
+                @if (lyDoChuaXacNhanDuoc(); as lyDo) {
+                  <div class="bao-dung">
+                    <strong>Chưa xác nhận hoàn thành được</strong>
+                    <p class="ly-do">{{ lyDo }}.</p>
+                    <p class="boi">Chọn Yêu cầu bổ sung để trả việc về.</p>
+                  </div>
+                }
                 <textarea
                   [(ngModel)]="yKien"
                   rows="2"
-                  placeholder="Ý kiến (bắt buộc khi từ chối)…"
+                  placeholder="Ý kiến (bắt buộc khi yêu cầu bổ sung)…"
                 ></textarea>
-                <div class="hang cham-diem">
-                  <label>
-                    Chất lượng
-                    <select [(ngModel)]="diemChatLuong">
-                      <option [ngValue]="null">— chấm —</option>
+
+                <!-- Chấm điểm từng người: người nhận nhiệm vụ gốc, rồi từng phần việc đang chờ bên
+                     dưới. Điểm này là dữ liệu AI dùng để đánh giá hiệu suất từng người. -->
+                <div class="ds-cham">
+                  <div class="dong-cham">
+                    <span class="ai-cham">
+                      <strong>{{ nv()!.tenNguoiThucHien }}</strong>
+                      <small>{{ nv()!.laTongHop ? 'tổng hợp' : 'thực hiện' }} · #{{ nv()!.id }}</small>
+                    </span>
+                    <select [(ngModel)]="diemChatLuong" title="Chất lượng">
+                      <option [ngValue]="null">Chất lượng</option>
                       @for (d of thangDiem; track d) {
-                        <option [ngValue]="d">{{ d }} / 5</option>
+                        <option [ngValue]="d">CL {{ d }}/5</option>
                       }
                     </select>
-                  </label>
-                  <label>
-                    Mức hoàn thành
-                    <select [(ngModel)]="diemHoanThanh">
-                      <option [ngValue]="null">— chấm —</option>
+                    <select [(ngModel)]="diemHoanThanh" title="Mức hoàn thành">
+                      <option [ngValue]="null">Hoàn thành</option>
                       @for (d of thangDiem; track d) {
-                        <option [ngValue]="d">{{ d }} / 5</option>
+                        <option [ngValue]="d">HT {{ d }}/5</option>
                       }
                     </select>
-                  </label>
+                  </div>
+                  @for (pv of phanViecChoCham(); track pv.taskId) {
+                    <div class="dong-cham" [style.padding-left.px]="pv.cap * 16">
+                      <span class="ai-cham">
+                        <strong>{{ pv.tenNguoiThucHien ?? 'chưa giao' }}</strong>
+                        <small>
+                          <a (click)="moNhiemVu(pv.taskId)">#{{ pv.taskId }} {{ pv.title }}</a>
+                          {{ pv.laTongHop ? ' · tổng hợp' : '' }}
+                        </small>
+                        @if (pv.noiDungBaoCao) {
+                          <small class="trich-con">“{{ pv.noiDungBaoCao }}”</small>
+                        }
+                      </span>
+                      <select [(ngModel)]="diemCon[pv.taskId].cl" title="Chất lượng">
+                        <option [ngValue]="null">Chất lượng</option>
+                        @for (d of thangDiem; track d) {
+                          <option [ngValue]="d">CL {{ d }}/5</option>
+                        }
+                      </select>
+                      <select [(ngModel)]="diemCon[pv.taskId].ht" title="Mức hoàn thành">
+                        <option [ngValue]="null">Hoàn thành</option>
+                        @for (d of thangDiem; track d) {
+                          <option [ngValue]="d">HT {{ d }}/5</option>
+                        }
+                      </select>
+                    </div>
+                  }
                 </div>
                 <small class="mo">
-                  Điểm chất lượng là dữ liệu AI dùng để đánh giá hiệu suất người thực hiện.
+                  Chất lượng bắt buộc cho từng người khi xác nhận — AI dùng điểm này để đánh giá hiệu
+                  suất người thực hiện.
                 </small>
                 <div class="hang">
-                  <button class="nut-dat" (click)="duyet(true)">✓ Xác nhận hoàn thành</button>
+                  <button class="nut-dat" [disabled]="!!lyDoChuaXacNhanDuoc()" (click)="duyet(true)">
+                    ✓ {{ phanViecChoCham().length ? 'Xác nhận hoàn thành cả nhánh' : 'Xác nhận hoàn thành' }}
+                  </button>
                   <button class="nut-tu-choi" (click)="duyet(false)">✕ Yêu cầu bổ sung</button>
                 </div>
+              </div>
+            }
+
+            <!-- Cấp giữa nhận phần việc cấp dưới trình lên: KHÔNG duyệt, chỉ xem lại và trả lại
+                 nếu chưa đạt. Đạt thì để đó, gộp vào bản tổng hợp ở việc cha. -->
+            @if (coTheTraLai()) {
+              <div class="hanh-dong doc">
+                <p class="mo">{{ nv()!.tenNguoiThucHien }} đã trình phần việc này lên bạn:</p>
+                @if (baoCaoDangCho(); as bc) {
+                  <blockquote class="trich-bc">
+                    {{ bc.content }}
+                    <small>
+                      {{ bc.createdAt | date: 'dd/MM/yyyy HH:mm' }} · tiến độ {{ nv()!.tienDoPhanTram ?? 0 }}%
+                    </small>
+                  </blockquote>
+                }
+                <p class="mo nho">
+                  Bạn không duyệt phần việc này. Đạt thì không cần làm gì: khi mọi phần việc đã trình
+                  lên, bạn xác nhận tổng hợp ở nhiệm vụ cha
+                  <a (click)="moNhiemVu(nv()!.parentTaskId!)">#{{ nv()!.parentTaskId }}</a> và trình
+                  lên — {{ nv()!.tenNguoiDuyet }} duyệt và chấm điểm cả nhánh. Chưa đạt thì trả lại kèm
+                  ý kiến.
+                </p>
+                @if (lyDoKhoaTraLai(); as khoa) {
+                  <p class="mo nho">{{ khoa }}</p>
+                } @else {
+                  <textarea
+                    [(ngModel)]="yKien"
+                    rows="2"
+                    placeholder="Cần bổ sung gì? (bắt buộc khi trả lại)…"
+                  ></textarea>
+                  <div class="hang">
+                    <button class="nut-tu-choi" (click)="traLai()">✕ Trả lại, yêu cầu bổ sung</button>
+                  </div>
+                }
               </div>
             }
 
@@ -460,15 +654,11 @@ import {
               </div>
             }
 
-            @if (!coTheGiao() && !coTheDoiNguoi() && !coTheTiepNhan() && !coTheCapNhatTienDo()
-                 && !coTheBaoCao() && !coTheDuyet() && !coTheDungHoacHuy() && !coTheMoLai()) {
-              <p class="mo">
-                @if (nv()!.statusCode === 'HOAN_THANH') {
-                  Nhiệm vụ đã hoàn thành.
-                } @else {
-                  Hiện không có hành động nào dành cho bạn ở trạng thái này.
-                }
-              </p>
+            @if (!coTheGiao() && !coTheDoiNguoi() && !coTheTiepNhan() && !dangLamViec()
+                 && !coTheDuyet() && !coTheTraLai() && !coTheDungHoacHuy() && !coTheMoLai()
+                 && nv()!.statusCode !== 'HOAN_THANH'
+                 && !(laNguoiThucHien() && nv()!.statusCode === 'CHO_XAC_NHAN')) {
+              <p class="mo">Hiện không có hành động nào dành cho bạn ở trạng thái này.</p>
             }
           </section>
         </div>
@@ -477,6 +667,12 @@ import {
           @if (nv()!.parentTaskId || nv()!.nhiemVuCon.length) {
             <section class="the">
               <h2>Chuỗi giao việc</h2>
+              @if (nv()!.laTongHop) {
+                <p class="mo nho">
+                  Tiến độ tổng hợp {{ nv()!.tienDoPhanTram ?? 0 }}% — trung bình các nhiệm vụ con;
+                  việc đã hoàn thành tính 100%, việc đã huỷ không tính.
+                </p>
+              }
               @if (nv()!.parentTaskId) {
                 <div class="muc-cha" (click)="moNhiemVu(nv()!.parentTaskId!)">
                   <span class="nhan-cap">Nhiệm vụ cha</span>
@@ -489,8 +685,21 @@ import {
                         [style.background]="mauTrangThaiCon(c.statusCode) + '18'">
                     {{ c.tenTrangThai }}
                   </span>
-                  <span class="ten-con">#{{ c.id }} {{ c.title }}</span>
-                  <small>{{ c.tenNguoiThucHien ?? 'chưa giao' }}</small>
+                  <!-- Dòng người thực hiện nằm TRONG khối tiêu đề, xuống hàng riêng: để nó đứng
+                       ngang hàng thì nó giữ nguyên bề rộng và ép tiêu đề thành mỗi chữ một dòng. -->
+                  <span class="ten-con">
+                    #{{ c.id }} {{ c.title }}
+                    <small>
+                      {{ c.tenNguoiThucHien ?? 'chưa giao' }}
+                      @if (c.statusCode !== 'DA_HUY') { · {{ c.tienDoPhanTram ?? 0 }}% }
+                      @if (c.statusCode === 'CHO_XAC_NHAN' && laNguoiThucHien()) {
+                        · <strong>đã trình lên bạn</strong>
+                      }
+                    </small>
+                    @if (c.noiDungBaoCao) {
+                      <small class="trich-con">{{ c.trangThaiBaoCao === 'TU_CHOI' ? 'Bản trình bị trả lại' : 'Đã trình' }} {{ c.baoCaoLuc | date: 'dd/MM HH:mm' }}: “{{ c.noiDungBaoCao }}”</small>
+                    }
+                  </span>
                 </div>
               }
             </section>
@@ -521,19 +730,30 @@ import {
               }
             }
 
-            <!-- Tải lên: gắn vào nhiệm vụ, ai mở được nhiệm vụ thì tải lên được. -->
-            <div class="hang-tai-tep">
-              <input type="file" #oTep (change)="chonTep($event)" [disabled]="dangTaiTep()" />
-              <button class="nut-chinh nut-tep" [disabled]="!tepDaChon || dangTaiTep()"
-                      (click)="taiLenTep(oTep)">
-                {{ dangTaiTep() ? 'Đang tải…' : 'Tải lên' }}
-              </button>
-            </div>
-            <p class="mo nho">Tối đa 10 MB mỗi tệp.</p>
+            <!-- Tải lên: ai mở được nhiệm vụ thì tải lên được, nhưng chỉ khi nhiệm vụ còn mở để
+                 làm việc. Khớp TepDinhKemService.LyDoKhoaTep. -->
+            @if (lyDoKhoaTep(); as khoa) {
+              <p class="mo nho">{{ khoa }}</p>
+            } @else {
+              <div class="hang-tai-tep">
+                <input type="file" #oTep (change)="chonTep($event)" [disabled]="dangTaiTep()" />
+                <button class="nut-chinh nut-tep" [disabled]="!tepDaChon || dangTaiTep()"
+                        (click)="taiLenTep(oTep)">
+                  {{ dangTaiTep() ? 'Đang tải…' : 'Tải lên' }}
+                </button>
+              </div>
+              <p class="mo nho">Tối đa 10 MB mỗi tệp.</p>
+            }
           </section>
 
           <section class="the">
             <h2>Lịch sử tiến độ ({{ nv()!.lichSuTienDo.length }})</h2>
+            @if (nv()!.laTongHop && nv()!.lichSuTienDo.length > 0) {
+              <p class="mo nho">
+                Đây là các lần tự báo trước khi giao xuống cấp dưới — không còn tính. Tiến độ hiện
+                tại là số tổng hợp từ các nhiệm vụ con.
+              </p>
+            }
             @if (nv()!.lichSuTienDo.length === 0) {
               <p class="mo">Chưa có cập nhật nào.</p>
             } @else {
@@ -553,9 +773,9 @@ import {
           </section>
 
           <section class="the">
-            <h2>Báo cáo ({{ nv()!.danhSachBaoCao.length }})</h2>
+            <h2>Lịch sử trình duyệt ({{ nv()!.danhSachBaoCao.length }})</h2>
             @if (nv()!.danhSachBaoCao.length === 0) {
-              <p class="mo">Chưa có báo cáo nào.</p>
+              <p class="mo">Chưa trình duyệt lần nào.</p>
             } @else {
               @for (bc of nv()!.danhSachBaoCao; track bc.id) {
                 <div class="muc">
@@ -705,6 +925,28 @@ import {
         font-size: 11.5px;
         color: var(--chu-nhat);
       }
+      .bao-dung.cho {
+        background: var(--chinh-nhat);
+        border-color: var(--chinh-vien);
+        border-left-color: var(--chinh);
+      }
+      .bao-dung.xong {
+        background: var(--xanh-nhat);
+        border-color: #bbf7d0;
+        border-left-color: var(--xanh);
+      }
+      .trich-bc {
+        margin: 0 0 10px;
+        padding: 8px 12px;
+        border-left: 3px solid var(--vien-dam);
+        background: var(--nen-diu);
+        font-size: 13px;
+        white-space: pre-line;
+      }
+      .trich-bc small {
+        display: block;
+        color: var(--chu-nhat);
+      }
 
       /* Nút của người quản lý, tách khỏi nhóm nút người thực hiện bằng đường kẻ. */
       .nut-quan-ly {
@@ -815,6 +1057,9 @@ import {
         flex: 1;
         color: var(--chu);
         min-width: 0;
+      }
+      .ten-con small {
+        display: block;
       }
 
       .hang-3 {
@@ -1017,12 +1262,46 @@ import {
         font-weight: 550;
         color: var(--chu-vua);
       }
-      .cham-diem {
+      /* Chấm điểm từng người khi duyệt cả nhánh: mỗi dòng một người, thụt lề theo cấp. */
+      .ds-cham {
         display: flex;
-        gap: 12px;
+        flex-direction: column;
+        gap: 6px;
+        margin: 4px 0;
       }
-      .cham-diem label {
+      .dong-cham {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 10px;
+        border: 1px solid var(--vien);
+        border-radius: var(--bo-nho);
+        background: var(--mat);
+      }
+      .dong-cham select {
+        width: auto;
+        min-width: 104px;
+        flex: none;
+      }
+      .ai-cham {
         flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        font-size: 13px;
+      }
+      .ai-cham small {
+        color: var(--chu-nhat);
+        font-size: 11.5px;
+      }
+      .ai-cham a,
+      .hanh-dong a {
+        color: var(--chinh);
+        cursor: pointer;
+      }
+      .trich-con {
+        font-style: italic;
+        white-space: pre-line;
       }
       .nut-dat {
         background: var(--xanh);
@@ -1153,7 +1432,7 @@ export class ChiTietComponent implements OnInit {
 
   /** Biểu mẫu hành động nào đang mở. Rỗng nghĩa là chỉ hiện hàng nút. */
   readonly khungMo = signal<
-    'tien-do' | 'bao-cao' | 'tam-dung' | 'huy' | 'giao-tiep' | 'sua' | 'xoa' | ''
+    'tien-do' | 'trinh-duyet' | 'tam-dung' | 'huy' | 'giao-tiep' | 'sua' | 'xoa' | ''
   >('');
 
   // Biểu mẫu sửa nhiệm vụ
@@ -1181,11 +1460,20 @@ export class ChiTietComponent implements OnInit {
   yKien = '';
   diemChatLuong: number | null = null;
   diemHoanThanh: number | null = null;
+  /** Điểm từng phần việc cấp dưới khi duyệt cả nhánh, theo id nhiệm vụ. */
+  diemCon: Record<number, { cl: number | null; ht: number | null }> = {};
   readonly thangDiem = [1, 2, 3, 4, 5];
 
   ngOnInit(): void {
-    this.id = Number(this.route.snapshot.paramMap.get('id'));
-    this.tai();
+    // Đọc mã nhiệm vụ theo dòng chứ không đọc snapshot một lần: bấm sang việc con hay việc cha
+    // vẫn là route này, Angular dùng lại component, nên đọc snapshot thì URL đổi mà màn hình
+    // đứng yên — trông như bấm không ăn.
+    this.route.paramMap.subscribe((p) => {
+      this.id = Number(p.get('id'));
+      this.datLaiTrang();
+      window.scrollTo({ top: 0 });
+      this.tai();
+    });
 
     if (this.auth.coTheGiaoViec()) {
       this.http
@@ -1200,6 +1488,11 @@ export class ChiTietComponent implements OnInit {
       next: (nv) => {
         this.nv.set(nv);
         this.phanTram = nv.tienDoPhanTram ?? 50;
+        // Mỗi phần việc chờ chấm cần sẵn một ô để ngModel gắn vào. Giữ điểm đã chọn nếu tải lại
+        // giữa chừng (ví dụ sau một lần bị backend chặn).
+        for (const pv of nv.phanViecTrongNhanh ?? []) {
+          this.diemCon[pv.taskId] ??= { cl: null, ht: null };
+        }
         this.dangTai.set(false);
       },
       error: () => this.dangTai.set(false),
@@ -1251,28 +1544,142 @@ export class ChiTietComponent implements OnInit {
     return !!nv && nv.assigneeId === this.auth.nguoiDung()?.id && nv.statusCode === 'DA_GIAO';
   }
 
+  /** Người thực hiện, việc đang làm hoặc bị trả lại để làm tiếp. */
+  dangLamViec(): boolean {
+    const t = this.nv()?.statusCode;
+    return this.laNguoiThucHien() && (t === 'DANG_THUC_HIEN' || t === 'YEU_CAU_BO_SUNG');
+  }
+
+  /**
+   * Tự báo tiến độ — chỉ với việc tự làm. Việc đã giao xuống cấp dưới thì tiến độ tổng hợp từ
+   * việc con; backend cũng chặn (XuLyNhiemVuService.CapNhatTienDoAsync).
+   */
   coTheCapNhatTienDo(): boolean {
+    return this.dangLamViec() && !this.nv()!.laTongHop;
+  }
+
+  /** Người đang đăng nhập là người được giao nhiệm vụ này. */
+  laNguoiThucHien(): boolean {
     const nv = this.nv();
-    return (
-      !!nv &&
-      nv.assigneeId === this.auth.nguoiDung()?.id &&
-      (nv.statusCode === 'DANG_THUC_HIEN' || nv.statusCode === 'YEU_CAU_BO_SUNG')
+    return !!nv?.assigneeId && nv.assigneeId === this.auth.nguoiDung()?.id;
+  }
+
+  /** Người đang đăng nhập là người giao trực tiếp nhiệm vụ này. */
+  laNguoiTao(): boolean {
+    const nv = this.nv();
+    return !!nv && nv.creatorId === this.auth.nguoiDung()?.id;
+  }
+
+  /** Nhiệm vụ gốc của chuỗi — chỉ ở đây mới xác nhận hoàn thành được. */
+  laGoc(): boolean {
+    return !this.nv()?.parentTaskId;
+  }
+
+  /** Tiến độ mới nhất đã 100% chưa — cùng con số backend xét khi cho trình duyệt. */
+  daDu100(): boolean {
+    return this.nv()?.tienDoPhanTram === 100;
+  }
+
+  /**
+   * Nhiệm vụ con chưa trình lên: chặn xác nhận tổng hợp. Khớp
+   * XuLyNhiemVuService.LyDoChuaTrinhDuocAsync — đã trình là đang chờ hoặc đã hoàn thành; huỷ thì
+   * không tính, tạm dừng VẪN tính là chưa trình. Khác {@link nhiemVuConDangChay} (dùng khi dừng
+   * việc cha) đúng ở chỗ tạm dừng.
+   */
+  nhiemVuConChuaTrinh(): NhiemVuCon[] {
+    return (this.nv()?.nhiemVuCon ?? []).filter(
+      (c) => c.statusCode !== 'CHO_XAC_NHAN' && c.statusCode !== 'HOAN_THANH' && c.statusCode !== 'DA_HUY',
     );
   }
 
-  coTheBaoCao(): boolean {
+  /**
+   * Hiện nút trình: người thực hiện, đang thực hiện. Việc tự làm thì thêm điều kiện tiến độ đã
+   * 100%. Việc tổng hợp hiện nút luôn (khoá tới khi cấp dưới trình đủ, kèm lý do), và bị trả lại
+   * thì trình lại thẳng được — nó không có tiến độ riêng để báo lại (backend làm y hệt).
+   */
+  hienNutTrinh(): boolean {
     const nv = this.nv();
-    return !!nv && nv.assigneeId === this.auth.nguoiDung()?.id && nv.statusCode === 'DANG_THUC_HIEN';
+    if (!nv || !this.laNguoiThucHien()) return false;
+    if (nv.laTongHop) return nv.statusCode === 'DANG_THUC_HIEN' || nv.statusCode === 'YEU_CAU_BO_SUNG';
+    return nv.statusCode === 'DANG_THUC_HIEN' && this.daDu100();
   }
 
+  /** Bấm được nút trình: việc tổng hợp thì thêm điều kiện mọi nhiệm vụ con đã trình lên. */
+  coTheTrinhDuyet(): boolean {
+    return this.hienNutTrinh() && (!this.nv()!.laTongHop || this.nhiemVuConChuaTrinh().length === 0);
+  }
+
+  /** Lần trình đang chờ duyệt. Tối đa một, vì trình xong là nhiệm vụ khoá. */
+  baoCaoDangCho(): BaoCao | undefined {
+    return this.nv()?.danhSachBaoCao.find((b) => b.reportStatus === 'CHO_XAC_NHAN');
+  }
+
+  /** Lần bị trả lại gần nhất (backend sắp mới nhất lên đầu) — cấp trên cần bổ sung gì. */
+  baoCaoBiTraLai(): BaoCao | undefined {
+    return this.nv()?.danhSachBaoCao.find((b) => b.reportStatus === 'TU_CHOI');
+  }
+
+  /** Lần được xác nhận — ai duyệt, lúc nào. */
+  baoCaoDaDuyet(): BaoCao | undefined {
+    return this.nv()?.danhSachBaoCao.find((b) => b.reportStatus === 'DA_XAC_NHAN');
+  }
+
+  /**
+   * Vì sao người duyệt gốc chưa xác nhận được; rỗng nếu được. Phần lớn đã bị chặn từ lúc trình,
+   * nên chỉ còn gặp ở việc trình từ trước khi có luật, hoặc khi một phần việc bên dưới bị tạm dừng
+   * sau khi trình. Backend xét đầy đủ hơn (NhanhChoDuyetAsync), đây chỉ để khoá nút cho khỏi bấm.
+   */
+  lyDoChuaXacNhanDuoc(): string {
+    const nv = this.nv();
+    if (!nv) return '';
+    if (nv.laTongHop) {
+      const chuaTrinh = (nv.phanViecTrongNhanh ?? []).filter(
+        (pv) => pv.statusCode !== 'CHO_XAC_NHAN' && pv.statusCode !== 'HOAN_THANH',
+      );
+      if (chuaTrinh.length === 0) return '';
+      const ds = chuaTrinh.map((pv) => `#${pv.taskId} đang "${pv.tenTrangThai}"`).join(', ');
+      return `còn ${chuaTrinh.length} phần việc trong nhánh chưa trình lên (${ds})`;
+    }
+    if (nv.tienDoPhanTram === null || nv.tienDoPhanTram === undefined) {
+      return 'chưa có lần báo cáo tiến độ nào';
+    }
+    return nv.tienDoPhanTram < 100 ? `tiến độ mới đạt ${nv.tienDoPhanTram}%` : '';
+  }
+
+  /** Duyệt cả nhánh: người tạo nhiệm vụ GỐC, khi nhiệm vụ gốc đang chờ. */
   coTheDuyet(): boolean {
+    return this.laNguoiTao() && this.laGoc() && this.nv()!.statusCode === 'CHO_XAC_NHAN';
+  }
+
+  /** Phần việc bên dưới sẽ hoàn thành theo khi xác nhận — mỗi phần một dòng chấm điểm. */
+  phanViecChoCham(): PhanViecTrongNhanh[] {
+    return (this.nv()?.phanViecTrongNhanh ?? []).filter((pv) => pv.statusCode === 'CHO_XAC_NHAN');
+  }
+
+  /**
+   * Cấp giữa xem lại phần việc cấp dưới đã trình lên mình: chỉ trả lại được, không xác nhận —
+   * người duyệt gốc xác nhận cả nhánh.
+   */
+  coTheTraLai(): boolean {
+    return this.laNguoiTao() && !this.laGoc() && this.nv()!.statusCode === 'CHO_XAC_NHAN';
+  }
+
+  /**
+   * Vì sao chưa trả lại được; null nếu được. Đã trình việc cha lên thì phần việc bên dưới khoá
+   * theo. Khớp XuLyNhiemVuService.DuyetBaoCaoAsync.
+   */
+  lyDoKhoaTraLai(): string | null {
     const nv = this.nv();
-    return (
-      !!nv &&
-      this.auth.coTheGiaoViec() &&
-      nv.creatorId === this.auth.nguoiDung()?.id &&
-      nv.statusCode === 'CHO_XAC_NHAN'
-    );
+    const cha = nv?.trangThaiNhiemVuCha;
+    if (!nv || !cha) return null;
+    if (cha === 'CHO_XAC_NHAN') {
+      return `Bạn đã trình nhiệm vụ #${nv.parentTaskId} lên cấp trên nên phần việc này đang khoá theo. ` +
+        `Chờ cấp trên yêu cầu bổ sung nhiệm vụ #${nv.parentTaskId} rồi mới trả lại được.`;
+    }
+    const moDeLamViec: MaTrangThai[] = ['MOI_TAO', 'DA_GIAO', 'DANG_THUC_HIEN', 'YEU_CAU_BO_SUNG'];
+    return moDeLamViec.includes(cha)
+      ? null
+      : `Nhiệm vụ cha #${nv.parentTaskId} không còn mở nên không trả lại phần việc này được.`;
   }
 
   // --- Hành động ---
@@ -1297,9 +1704,46 @@ export class ChiTietComponent implements OnInit {
   }
 
   /** Bấm nút đang mở lần nữa thì gập lại — đỡ phải tìm nút Huỷ. */
-  moKhung(ten: 'tien-do' | 'bao-cao' | 'tam-dung' | 'huy' | 'giao-tiep' | 'sua' | 'xoa'): void {
-    this.khungMo.set(this.khungMo() === ten ? '' : ten);
+  moKhung(ten: 'tien-do' | 'trinh-duyet' | 'tam-dung' | 'huy' | 'giao-tiep' | 'sua' | 'xoa'): void {
+    const mo = this.khungMo() !== ten;
+    this.khungMo.set(mo ? ten : '');
     this.loi.set('');
+    // Việc tổng hợp: điền sẵn bản trình của từng người để trưởng nhóm sửa tiếp, khỏi chép tay.
+    // Chỉ điền khi ô còn trống, để không đè lên chữ người dùng đã gõ.
+    if (mo && ten === 'trinh-duyet' && this.nv()?.laTongHop && !this.noiDungBaoCao.trim()) {
+      this.noiDungBaoCao = this.banTongHopNhap();
+    }
+  }
+
+  /** Bản nháp tổng hợp: mỗi phần việc con một dòng, kèm người làm và nội dung họ đã trình. */
+  private banTongHopNhap(): string {
+    const dong = (this.nv()?.nhiemVuCon ?? [])
+      .filter((c) => c.statusCode !== 'DA_HUY')
+      .map((c) => `- ${c.tenNguoiThucHien ?? 'chưa giao'} (#${c.id} ${c.title}): ` +
+        (c.noiDungBaoCao?.trim() || 'chưa trình'));
+    return dong.length ? `Tổng hợp kết quả các phần việc:\n${dong.join('\n')}` : '';
+  }
+
+  /** Về trạng thái trống khi chuyển sang nhiệm vụ khác trên cùng màn hình. */
+  private datLaiTrang(): void {
+    this.nv.set(null);
+    this.khungMo.set('');
+    this.loi.set('');
+    this.thanhCong.set('');
+    this.nguoiNhanId = null;
+    this.noiDungTienDo = '';
+    this.noiDungBaoCao = '';
+    this.lyDoDung = '';
+    this.gtTieuDe = '';
+    this.gtMoTa = '';
+    this.gtNguoiNhanId = null;
+    this.gtHan = '';
+    this.goiY.set(null);
+    this.tepDaChon = null;
+    this.yKien = '';
+    this.diemChatLuong = null;
+    this.diemHoanThanh = null;
+    this.diemCon = {};
   }
 
   dongKhung(): void {
@@ -1530,10 +1974,32 @@ export class ChiTietComponent implements OnInit {
     });
   }
 
-  /** Gỡ được khi là người tải lên, hoặc là người tạo nhiệm vụ. Khớp TepDinhKemService.XoaAsync. */
+  /**
+   * Gỡ được khi là người tải lên hoặc người tạo nhiệm vụ, và nhiệm vụ còn mở để làm việc.
+   * Khớp TepDinhKemService.XoaAsync.
+   */
   coTheGoTep(t: TepDinhKem): boolean {
     const toi = this.auth.nguoiDung()?.id;
-    return !!toi && (t.uploadedBy === toi || this.nv()?.creatorId === toi);
+    return !!toi && !this.lyDoKhoaTep() && (t.uploadedBy === toi || this.nv()?.creatorId === toi);
+  }
+
+  /**
+   * Vì sao tệp đính kèm đang khoá; null nếu thêm, gỡ được. Khớp TepDinhKemService.LyDoKhoaTep:
+   * chỉ đổi được khi nhiệm vụ còn Mới tạo, Đã giao, Đang thực hiện hoặc Yêu cầu bổ sung.
+   */
+  lyDoKhoaTep(): string | null {
+    switch (this.nv()?.statusCode) {
+      case 'CHO_XAC_NHAN':
+        return 'Đã trình cấp trên duyệt — tệp đính kèm tạm khoá, không thêm hay gỡ được cho tới khi duyệt xong.';
+      case 'HOAN_THANH':
+        return 'Nhiệm vụ đã hoàn thành — tệp đính kèm là minh chứng đã được duyệt, không thay đổi được nữa.';
+      case 'TAM_DUNG':
+        return 'Nhiệm vụ đang tạm dừng — mở lại rồi mới thêm hay gỡ tệp.';
+      case 'DA_HUY':
+        return 'Nhiệm vụ đã huỷ — không thêm hay gỡ tệp được.';
+      default:
+        return null;
+    }
   }
 
   goTep(t: TepDinhKem): void {
@@ -1558,6 +2024,7 @@ export class ChiTietComponent implements OnInit {
       return;
     }
 
+    const daNhanTruoc = this.nv()?.statusCode !== 'DA_GIAO';
     this.api
       .giaoTiepXuong(this.id, {
         title: this.gtTieuDe.trim(),
@@ -1570,7 +2037,11 @@ export class ChiTietComponent implements OnInit {
         // Backend trả về nhiệm vụ CON vừa tạo. Ở lại nhiệm vụ cha và tải lại, vì người
         // dùng vẫn đang theo dõi việc của mình — nhiệm vụ con hiện ngay ở khối Chuỗi giao việc.
         next: () => {
-          this.thanhCong.set('Đã nhận nhiệm vụ và giao xuống cấp dưới.');
+          this.thanhCong.set(
+            daNhanTruoc
+              ? 'Đã giao xuống cấp dưới — tiến độ nhiệm vụ này giờ tổng hợp từ các nhiệm vụ con.'
+              : 'Đã nhận nhiệm vụ và giao xuống cấp dưới.',
+          );
           this.loi.set('');
           this.khungMo.set('');
           this.tai();
@@ -1623,46 +2094,127 @@ export class ChiTietComponent implements OnInit {
     this.api.tiepNhan(this.id).subscribe(this.xong('Đã tiếp nhận nhiệm vụ.'));
   }
 
+  /**
+   * Báo cáo tiến độ. Mỗi lần là một dòng mới trong lịch sử — sửa tiến độ nghĩa là báo cáo lại số
+   * mới, dòng cũ giữ nguyên làm vết. Ô ghi chú chỉ xoá khi gửi thành công, để lỗi không nuốt mất
+   * chữ đã gõ.
+   */
   capNhatTienDo(): void {
-    this.api
-      .capNhatTienDo(this.id, this.phanTram, this.noiDungTienDo)
-      .subscribe({ ...this.xong('Đã cập nhật tiến độ.'), });
-    this.noiDungTienDo = '';
+    const phanTram = Number(this.phanTram);
+    const xong = this.xong(
+      phanTram === 100
+        ? 'Đã báo cáo tiến độ 100% — giờ có thể trình cấp trên duyệt.'
+        : `Đã báo cáo tiến độ ${phanTram}%.`,
+    );
+    this.api.capNhatTienDo(this.id, phanTram, this.noiDungTienDo).subscribe({
+      next: () => {
+        this.noiDungTienDo = '';
+        xong.next();
+      },
+      error: xong.error,
+    });
   }
 
-  guiBaoCao(): void {
+  /** Trình lên cấp trên. Nội dung chỉ xoá khi trình thành công — bị chặn thì giữ lại để sửa. */
+  trinhDuyet(): void {
     if (!this.noiDungBaoCao.trim()) {
-      this.loi.set('Nội dung báo cáo không được để trống.');
+      this.loi.set('Hãy tóm tắt kết quả trước khi trình.');
       return;
     }
-    this.api.guiBaoCao(this.id, this.noiDungBaoCao).subscribe(this.xong('Đã gửi báo cáo.'));
-    this.noiDungBaoCao = '';
+    const xong = this.xong(
+      this.nv()?.laTongHop
+        ? 'Đã xác nhận tổng hợp và trình lên. Nhiệm vụ và các phần việc bên dưới tạm khoá cho tới khi cấp trên xử lý.'
+        : 'Đã trình lên cấp trên. Nhiệm vụ tạm khoá cho tới khi cấp trên xử lý.',
+    );
+    this.api.guiBaoCao(this.id, this.noiDungBaoCao).subscribe({
+      next: () => {
+        this.noiDungBaoCao = '';
+        xong.next();
+      },
+      error: xong.error,
+    });
   }
 
+  /**
+   * Người duyệt gốc xác nhận cả nhánh hoặc yêu cầu bổ sung. Xác nhận thì mỗi người một điểm:
+   * người nhận nhiệm vụ gốc chấm ở hai ô trên cùng, từng phần việc bên dưới chấm ở dòng của nó.
+   */
   duyet(xacNhan: boolean): void {
-    const nv = this.nv();
-    // Báo cáo đang chờ luôn nằm đầu danh sách vì backend sắp mới nhất lên trước.
-    const bc = nv?.danhSachBaoCao.find((b) => b.reportStatus === 'CHO_XAC_NHAN');
+    const bc = this.baoCaoDangCho();
     if (!bc) {
-      this.loi.set('Không tìm thấy báo cáo đang chờ duyệt.');
+      this.loi.set('Không tìm thấy lần trình đang chờ duyệt.');
       return;
     }
     if (!xacNhan && !this.yKien.trim()) {
-      this.loi.set('Phải nêu lý do khi từ chối báo cáo.');
+      this.loi.set('Phải nêu lý do khi yêu cầu bổ sung.');
       return;
     }
-    // Backend cho phép bỏ trống, nhưng xác nhận hoàn thành mà không chấm thì AI mất dữ liệu
-    // hiệu suất của nhiệm vụ này — nên giao diện yêu cầu chấm ít nhất chất lượng.
-    if (xacNhan && this.diemChatLuong === null) {
-      this.loi.set('Chấm điểm chất lượng trước khi xác nhận hoàn thành.');
-      return;
+
+    const phanViec = this.phanViecChoCham();
+    // Backend cho phép bỏ trống, nhưng xác nhận mà không chấm thì AI mất dữ liệu hiệu suất của
+    // người đó — nên giao diện yêu cầu chấm ít nhất chất lượng cho TỪNG người.
+    if (xacNhan) {
+      const thieu = [
+        ...(this.diemChatLuong === null ? [this.nv()?.tenNguoiThucHien ?? 'người thực hiện'] : []),
+        ...phanViec
+          .filter((pv) => this.diemCon[pv.taskId]?.cl == null)
+          .map((pv) => pv.tenNguoiThucHien ?? `#${pv.taskId}`),
+      ];
+      if (thieu.length) {
+        this.loi.set(`Chấm điểm chất lượng trước khi xác nhận: ${thieu.join(', ')}.`);
+        return;
+      }
     }
+
+    const diemPhanViec: DiemPhanViec[] | undefined = xacNhan
+      ? phanViec.map((pv) => ({
+          taskId: pv.taskId,
+          qualityScore: this.diemCon[pv.taskId]?.cl ?? null,
+          completionScore: this.diemCon[pv.taskId]?.ht ?? null,
+        }))
+      : undefined;
+
+    const xong = this.xong(
+      xacNhan
+        ? phanViec.length
+          ? `Đã xác nhận hoàn thành cả nhánh — ${phanViec.length + 1} phần việc.`
+          : 'Đã xác nhận hoàn thành.'
+        : 'Đã yêu cầu bổ sung — nhiệm vụ mở lại cho người thực hiện.',
+    );
     this.api
-      .duyetBaoCao(bc.id, xacNhan, this.yKien, this.diemChatLuong, this.diemHoanThanh)
-      .subscribe(this.xong(xacNhan ? 'Đã xác nhận hoàn thành.' : 'Đã yêu cầu bổ sung.'));
-    this.yKien = '';
-    this.diemChatLuong = null;
-    this.diemHoanThanh = null;
+      .duyetBaoCao(bc.id, xacNhan, this.yKien, this.diemChatLuong, this.diemHoanThanh, diemPhanViec)
+      .subscribe({
+        // Ý kiến và điểm chỉ xoá khi duyệt thành công; bị chặn thì giữ lại để chọn cách khác.
+        next: () => {
+          this.yKien = '';
+          this.diemChatLuong = null;
+          this.diemHoanThanh = null;
+          this.diemCon = {};
+          xong.next();
+        },
+        error: xong.error,
+      });
+  }
+
+  /** Cấp giữa trả lại phần việc cấp dưới đã trình lên mình. Bắt buộc có ý kiến. */
+  traLai(): void {
+    const bc = this.baoCaoDangCho();
+    if (!bc) {
+      this.loi.set('Không tìm thấy lần trình đang chờ.');
+      return;
+    }
+    if (!this.yKien.trim()) {
+      this.loi.set('Phải nêu cần bổ sung gì khi trả lại.');
+      return;
+    }
+    const xong = this.xong('Đã trả lại — phần việc mở lại cho người thực hiện.');
+    this.api.duyetBaoCao(bc.id, false, this.yKien).subscribe({
+      next: () => {
+        this.yKien = '';
+        xong.next();
+      },
+      error: xong.error,
+    });
   }
 
   quayLai(): void {

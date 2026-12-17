@@ -36,18 +36,22 @@ sqlplus TASK_APP/<mat_khau>@localhost:1521/XEPDB1 @24_seed_v2.sql
 | `26_don_du_lieu_thu.sql` | Dữ liệu | Xoá bộ nhiệm vụ do `tao_nhiem_vu_thu.py` dựng, kể cả tiến độ và báo cáo | Có — khớp đúng danh sách tiêu đề |
 | `27_lam_day_ho_so_phong_ban.sql` | Dữ liệu | Viết lại `DEPARTMENTS.DESCRIPTION` cho đủ việc phòng làm — đầu vào khai báo duy nhất của tầng 1 đoán phòng | Có — chỉ ghi đè mô tả |
 | `28_tam_dung_huy_va_nhiem_vu_con.sql` | Lược đồ | Hai trạng thái `TAM_DUNG`/`DA_HUY`, năm cột lý do dừng, khoá ngoại `PARENT_TASK_ID` | Có — chỉ mở rộng |
+| `29_them_nhan_vien.sql` | Dữ liệu | 15 nhân viên mới cho ba phòng (đợt tuyển 10–11/2026), kèm kỹ năng và bằng cấp, chưa có nhiệm vụ | Có — chỉ thêm và cập nhật, khớp theo tên đăng nhập |
 | `_khong_dung/` | — | Script cũ hoặc phá huỷ dữ liệu | **Không** — xem `_khong_dung/README.md` |
 
 ### Dựng lại toàn bộ dữ liệu demo
 
 ```text
-21_seed_to_chuc.sql  ->  22_seed_nhiem_vu.sql  ->  24_seed_v2.sql  ->  27_lam_day_ho_so_phong_ban.sql
+21_seed_to_chuc.sql  ->  22_seed_nhiem_vu.sql  ->  24_seed_v2.sql  ->  27_lam_day_ho_so_phong_ban.sql  ->  29_them_nhan_vien.sql
 ```
 
 27 chạy sau cùng vì 21 ghi lại `DEPARTMENTS`, làm mất phần mô tả đã được viết đầy. Thiếu bước
 này thì tầng 1 đoán phòng tụt hẳn với các việc hành chính đời thường.
 
 21 và 22 đều xoá dữ liệu và làm mất phần V2 gắn với nó, nên 24 luôn chạy sau cùng.
+29 chạy sau 21 vì 21 xoá sạch người dùng, và sau 24 vì cần danh mục kỹ năng. 15 người trong 29
+vào làm sau mọi nhiệm vụ lịch sử, nên không làm đổi số liệu xếp hạng của bộ đánh giá — lý do ghi
+ở đầu tệp.
 Mật khẩu mọi tài khoản demo: `123456`.
 
 ### Dọn rác sau khi chạy bộ kiểm thử phân quyền

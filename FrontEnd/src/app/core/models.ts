@@ -95,7 +95,14 @@ export interface NhiemVuTomTat {
   dueDate?: string | null;
   soNgayConLai?: number | null;
   quaHan: boolean;
+  /** Tiến độ hiện tại: số tự báo mới nhất, hoặc số tổng hợp từ việc con khi laTongHop. */
   tienDoPhanTram?: number | null;
+  /** Đã giao xuống cấp dưới — tiến độ tổng hợp từ việc con, người nhận không tự báo nữa. */
+  laTongHop?: boolean;
+  soViecCon?: number;
+  soViecConXong?: number;
+  /** Việc con đã trình lên (đang chờ hoặc đã hoàn thành) — đủ hết thì xác nhận tổng hợp được. */
+  soViecConDaTrinh?: number;
   createdAt?: string | null;
   updatedAt?: string | null;
 }
@@ -148,6 +155,12 @@ export interface NhiemVuCon {
   tenTrangThai: string;
   assigneeId?: number | null;
   tenNguoiThucHien?: string | null;
+  /** Phần góp vào tiến độ việc cha: hoàn thành tính 100%. Rỗng khi đã huỷ. */
+  tienDoPhanTram?: number | null;
+  /** Lần trình gần nhất của phần việc này — để người giao đọc ngay mà tổng hợp lên. */
+  noiDungBaoCao?: string | null;
+  baoCaoLuc?: string | null;
+  trangThaiBaoCao?: string | null;
 }
 
 export interface NhiemVuChiTiet extends NhiemVuTomTat {
@@ -161,13 +174,49 @@ export interface NhiemVuChiTiet extends NhiemVuTomTat {
   /** Nhiệm vụ cha, nếu việc này được giao tiếp xuống từ một nhiệm vụ khác. */
   parentTaskId?: number | null;
   tieuDeNhiemVuCha?: string | null;
+  /** Trạng thái việc cha — đã trình lên thì phần việc bên dưới khoá, không trả lại được. */
+  trangThaiNhiemVuCha?: MaTrangThai | null;
+
+  /**
+   * Người duyệt cả chuỗi: người tạo nhiệm vụ gốc (thường là Giám đốc). Cấp giữa chỉ tổng hợp và
+   * trình lên; xác nhận hoàn thành chỉ người này làm, một lần cho cả nhánh.
+   */
+  nguoiDuyetId: number;
+  tenNguoiDuyet?: string | null;
 
   /** Các nhiệm vụ con đã giao tiếp xuống. */
   nhiemVuCon: NhiemVuCon[];
+
+  /** Mọi phần việc bên dưới, kèm lần trình đang chờ. Chỉ có ở nhiệm vụ gốc đang chờ duyệt. */
+  phanViecTrongNhanh: PhanViecTrongNhanh[];
   trangThaiKeTiep: MaTrangThai[];
   lichSuTienDo: TienDo[];
   danhSachBaoCao: BaoCao[];
   tepDinhKem: TepDinhKem[];
+}
+
+/** Một phần việc trong nhánh dưới nhiệm vụ gốc — một dòng ở màn duyệt cả nhánh. */
+export interface PhanViecTrongNhanh {
+  taskId: number;
+  parentTaskId?: number | null;
+  /** Cách nhiệm vụ gốc mấy cấp: con trực tiếp là 1. */
+  cap: number;
+  title: string;
+  statusCode: MaTrangThai;
+  tenTrangThai: string;
+  assigneeId?: number | null;
+  tenNguoiThucHien?: string | null;
+  laTongHop: boolean;
+  baoCaoId?: number | null;
+  noiDungBaoCao?: string | null;
+  trinhLuc?: string | null;
+}
+
+/** Điểm cho một phần việc cấp dưới, chấm lúc duyệt cả nhánh. */
+export interface DiemPhanViec {
+  taskId: number;
+  qualityScore?: number | null;
+  completionScore?: number | null;
 }
 
 export interface NhiemVuLoc {

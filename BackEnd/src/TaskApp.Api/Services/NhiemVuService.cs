@@ -118,7 +118,7 @@ public sealed class NhiemVuService
                 // Lấy phần trăm của bản ghi tiến độ mới nhất. Làm trong cùng một truy vấn
                 // để tránh N+1: nếu lấy riêng cho từng dòng thì 20 nhiệm vụ = 21 lần gọi DB.
                 TienDo = t.ProgressUpdates
-                    .OrderByDescending(p => p.CreatedAt)
+                    .OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id)
                     .Select(p => (int?)p.ProgressPercent)
                     .FirstOrDefault()
             })
@@ -128,6 +128,21 @@ public sealed class NhiemVuService
             .Select(x => ChuyenDoiTomTat(
                 x.NhiemVu, x.TenNguoiTao, x.TenNguoiThucHien, x.TenPhongBan, x.TenNhom, x.TienDo))
             .ToList();
+
+        // Việc đã giao xuống cấp dưới thì tiến độ là số tổng hợp từ việc con, không phải số tự
+        // báo cũ — kể cả số người nhận đã báo trước khi giao.
+        var tongHop = await TienDoTongHop.TinhAsync(_db, danhSach.Select(x => x.Id).ToList(), ct);
+        foreach (var x in danhSach)
+        {
+            if (tongHop.TryGetValue(x.Id, out var td) && td.LaTongHop)
+            {
+                x.TienDoPhanTram = td.PhanTram;
+                x.LaTongHop = true;
+                x.SoViecCon = td.SoCon;
+                x.SoViecConXong = td.SoConXong;
+                x.SoViecConDaTrinh = td.SoConDaTrinh;
+            }
+        }
 
         // Thu tu tham so: (danhSach, trangHienTai, kichThuocTrang, tongSoDong)
         return KetQuaPhanTrang<NhiemVuTomTatDto>.Tao(danhSach, trang, kichThuoc, tongSo);
@@ -169,9 +184,11 @@ public sealed class NhiemVuService
             return KetQua<NhiemVuChiTietDto>.KhongTimThay($"Không tìm thấy nhiệm vụ #{id}.");
         }
 
+        // Thứ tự phải trùng với XuLyNhiemVuService.TienDoMoiNhatAsync: phần tử đầu là "tiến độ
+        // hiện tại" mà giao diện dựa vào để hiện nút trình duyệt, còn backend dựa vào để cho trình.
         var tienDo = await _db.TaskProgresses.AsNoTracking()
             .Where(p => p.TaskId == id)
-            .OrderByDescending(p => p.CreatedAt)
+            .OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id)
             .Select(p => new TienDoDto
             {
                 Id = p.Id,
@@ -185,7 +202,7 @@ public sealed class NhiemVuService
 
         var baoCao = await _db.TaskReports.AsNoTracking()
             .Where(r => r.TaskId == id)
-            .OrderByDescending(r => r.CreatedAt)
+            .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
             .Select(r => new BaoCaoDto
             {
                 Id = r.Id,
@@ -235,20 +252,144 @@ public sealed class NhiemVuService
             })
             .ToListAsync(ct);
 
+        // Tiến độ tổng hợp: tính một lần cho cả nhánh, dùng cho con số của chính việc này lẫn
+        // từng dòng việc con, để các dòng con cộng lại đúng bằng con số tổng.
+        var bangTienDo = await TienDoTongHop.TinhAsync(_db, new[] { id }, ct);
+
+        // Lần trình gần nhất của từng việc con: người giao đọc ngay ở khối Chuỗi giao việc để tổng
+        // hợp lên trên. Thứ tự CreatedAt rồi Id, cùng cách chọn "mới nhất" với lịch sử báo cáo.
+        var idsCon = nhiemVuCon.Select(c => c.Id).ToList();
+        var trinhGanNhat = idsCon.Count == 0
+            ? new Dictionary<long, (string Content, DateTime CreatedAt, string Status)>()
+            : (await _db.TaskReports.AsNoTracking()
+                    .Where(r => idsCon.Contains(r.TaskId))
+                    .Select(r => new { r.Id, r.TaskId, r.Content, r.CreatedAt, r.Status })
+                    .ToListAsync(ct))
+                .GroupBy(r => r.TaskId)
+                .ToDictionary(g => g.Key, g =>
+                {
+                    var r = g.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).First();
+                    return (r.Content, r.CreatedAt, r.Status);
+                });
+
         foreach (var con in nhiemVuCon)
         {
             con.TenTrangThai = TrangThaiNhiemVu.TenHienThi(con.StatusCode);
+            con.TienDoPhanTram = TienDoTongHop.PhanGop(con.StatusCode, bangTienDo, con.Id);
+            if (trinhGanNhat.TryGetValue(con.Id, out var bc))
+            {
+                con.NoiDungBaoCao = bc.Content;
+                con.BaoCaoLuc = bc.CreatedAt;
+                con.TrangThaiBaoCao = bc.Status;
+            }
         }
 
         var dto = ChuyenDoiChiTiet(nv, tienDo, baoCao, tep);
+        if (bangTienDo.TryGetValue(id, out var cuaToi) && cuaToi.LaTongHop)
+        {
+            dto.TienDoPhanTram = cuaToi.PhanTram;
+            dto.LaTongHop = true;
+            dto.SoViecCon = cuaToi.SoCon;
+            dto.SoViecConXong = cuaToi.SoConXong;
+            dto.SoViecConDaTrinh = cuaToi.SoConDaTrinh;
+        }
         dto.LyDoDung = nv.StopReason;
         dto.TenNguoiDung = nv.NguoiDung?.FullName;
         dto.DungLuc = nv.StoppedAt;
         dto.ParentTaskId = nv.ParentTaskId;
         dto.TieuDeNhiemVuCha = nv.Parent?.Title;
+        dto.TrangThaiNhiemVuCha = nv.Parent?.StatusCode;
         dto.NhiemVuCon = nhiemVuCon;
 
+        // Người duyệt của cả chuỗi: giao diện cần biết để nói "trình lên ai, ai duyệt" và để chỉ
+        // hiện nút xác nhận cho đúng người.
+        var goc = await PhamViToChuc.TimGocAsync(_db, id, ct);
+        dto.NguoiDuyetId = goc?.NguoiDuyetId ?? nv.CreatorId;
+        dto.TenNguoiDuyet = dto.NguoiDuyetId == nv.CreatorId
+            ? nv.Creator?.FullName
+            : await _db.Users.AsNoTracking()
+                .Where(u => u.Id == dto.NguoiDuyetId).Select(u => u.FullName).FirstOrDefaultAsync(ct);
+
+        if (nv.ParentTaskId is null && nv.StatusCode == TrangThaiNhiemVu.ChoXacNhan && nhiemVuCon.Count > 0)
+        {
+            dto.PhanViecTrongNhanh = await PhanViecTrongNhanhAsync(id, ct);
+        }
+
         return KetQua<NhiemVuChiTietDto>.Ok(dto);
+    }
+
+    /// <summary>
+    /// Mọi phần việc bên dưới một nhiệm vụ gốc, theo thứ tự cây (cha trước, con ngay sau), kèm
+    /// lần trình đang chờ của từng phần. Nhánh đã huỷ bị bỏ cả nhánh. Dùng cho màn duyệt cả
+    /// nhánh: người duyệt gốc đọc báo cáo và chấm điểm từng người trước khi xác nhận.
+    /// </summary>
+    private async Task<IReadOnlyList<PhanViecTrongNhanhDto>> PhanViecTrongNhanhAsync(
+        long gocId, CancellationToken ct, int doSauToiDa = 10)
+    {
+        var tatCa = new List<PhanViecTrongNhanhDto>();
+        var daTham = new HashSet<long> { gocId };
+        var tang = new List<long> { gocId };
+        for (var cap = 1; cap <= doSauToiDa && tang.Count > 0; cap++)
+        {
+            var tangSau = await _db.Tasks.AsNoTracking()
+                .Where(t => t.ParentTaskId != null && tang.Contains(t.ParentTaskId.Value)
+                            && t.StatusCode != TrangThaiNhiemVu.DaHuy)
+                .OrderBy(t => t.Id)
+                .Select(t => new PhanViecTrongNhanhDto
+                {
+                    TaskId = t.Id,
+                    ParentTaskId = t.ParentTaskId,
+                    Title = t.Title,
+                    StatusCode = t.StatusCode,
+                    AssigneeId = t.AssigneeId,
+                    TenNguoiThucHien = t.Assignee != null ? t.Assignee.FullName : null
+                })
+                .ToListAsync(ct);
+
+            tang = new List<long>();
+            foreach (var pv in tangSau)
+            {
+                if (!daTham.Add(pv.TaskId)) continue;
+                pv.Cap = cap;
+                pv.TenTrangThai = TrangThaiNhiemVu.TenHienThi(pv.StatusCode);
+                tatCa.Add(pv);
+                tang.Add(pv.TaskId);
+            }
+        }
+
+        var ids = tatCa.Select(x => x.TaskId).ToList();
+        var dangCho = (await _db.TaskReports.AsNoTracking()
+                .Where(r => ids.Contains(r.TaskId) && r.Status == TrangThaiBaoCao.ChoXacNhan)
+                .Select(r => new { r.Id, r.TaskId, r.Content, r.CreatedAt })
+                .ToListAsync(ct))
+            .GroupBy(r => r.TaskId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id).First());
+
+        var coCon = tatCa.Where(x => x.ParentTaskId is not null).Select(x => x.ParentTaskId!.Value).ToHashSet();
+        foreach (var pv in tatCa)
+        {
+            pv.LaTongHop = coCon.Contains(pv.TaskId);
+            if (dangCho.TryGetValue(pv.TaskId, out var bc))
+            {
+                pv.BaoCaoId = bc.Id;
+                pv.NoiDungBaoCao = bc.Content;
+                pv.TrinhLuc = bc.CreatedAt;
+            }
+        }
+
+        // Xếp theo thứ tự cây để giao diện chỉ việc thụt lề theo Cap.
+        var theoCha = tatCa.ToLookup(x => x.ParentTaskId);
+        var ketQua = new List<PhanViecTrongNhanhDto>(tatCa.Count);
+        void Duyet(long chaId)
+        {
+            foreach (var pv in theoCha[chaId])
+            {
+                ketQua.Add(pv);
+                Duyet(pv.TaskId);
+            }
+        }
+        Duyet(gocId);
+        return ketQua;
     }
 
     // =====================================================================
@@ -256,12 +397,24 @@ public sealed class NhiemVuService
     // =====================================================================
 
     /// <summary>
-    /// Tạo nhiệm vụ. Chỉ cấp quản lý. Trạng thái khởi tạo do server đặt, client không gửi lên được.
-    /// Có <c>AssigneeId</c> thì tạo thẳng ở DA_GIAO, không thì ở MOI_TAO.
+    /// Tạo nhiệm vụ GỐC. Chỉ Giám đốc (<see cref="VaiTro.NhomTaoViec"/>): mọi chuỗi giao việc bắt
+    /// đầu từ Giám đốc, cấp giữa chỉ giao tiếp xuống từ việc mình nhận
+    /// (<see cref="GiaoTiepXuongAsync"/>). Trạng thái khởi tạo do server đặt, client không gửi lên
+    /// được. Có <c>AssigneeId</c> thì tạo thẳng ở DA_GIAO, không thì ở MOI_TAO.
     /// </summary>
     public async Task<KetQua<NhiemVuChiTietDto>> TaoAsync(
         TaoNhiemVuRequest yeuCau, long creatorId, CancellationToken ct = default)
     {
+        // Controller đã chặn theo vai trò trong token. Kiểm lại theo database vì vai trò có thể
+        // vừa đổi mà token cũ chưa hết hạn (cùng lý do PhamViToChuc nạp vị trí mỗi yêu cầu).
+        var viTri = await PhamViToChuc.NapAsync(_db, creatorId, ct);
+        if (!VaiTro.CoTheTaoNhiemVu(viTri?.VaiTro))
+        {
+            return KetQua<NhiemVuChiTietDto>.KhongCoQuyen(
+                "Chỉ Giám đốc tạo được nhiệm vụ mới. Trưởng phòng, trưởng nhóm giao việc cho cấp " +
+                "dưới bằng cách giao tiếp xuống từ nhiệm vụ mình đã nhận.");
+        }
+
         var loi = KiemTraNoiDung(yeuCau.Title, yeuCau.Priority, yeuCau.StartDate, yeuCau.DueDate);
         if (loi is not null) return KetQua<NhiemVuChiTietDto>.DuLieuKhongHopLe(loi);
 
@@ -697,6 +850,17 @@ public sealed class NhiemVuService
                 MaLoiChung.ChuyenTrangThaiKhongHopLe);
         }
 
+        // Đang chờ cấp trên duyệt thì nhiệm vụ đã khoá (TrangThaiNhiemVu.MoDeLamViec). Giao thêm
+        // việc con lúc này là đổi phần việc sau khi đã trình, và còn đẻ ra một việc con dở dưới
+        // một việc cha đã báo xong.
+        if (!TrangThaiNhiemVu.DangMoDeLamViec(cha.StatusCode))
+        {
+            return KetQua<NhiemVuChiTietDto>.ThatBai(
+                "Nhiệm vụ đang chờ cấp trên duyệt nên không giao thêm việc con được. " +
+                "Nếu còn phần việc phải làm, chờ cấp trên yêu cầu bổ sung rồi mới giao.",
+                MaLoiChung.ChuyenTrangThaiKhongHopLe);
+        }
+
         var (nguoiNhan, loiGiao) = await PhamViToChuc.KiemTraGiaoAsync(_db, userId, yeuCau.AssigneeId, ct);
         if (nguoiNhan is null) return KetQua<NhiemVuChiTietDto>.DuLieuKhongHopLe(loiGiao!);
 
@@ -729,6 +893,14 @@ public sealed class NhiemVuService
             cha.StatusCode = TrangThaiNhiemVu.DangThucHien;
             cha.UpdatedAt = DateTime.Now;
             daTuTiepNhan = true;
+        }
+        // Bị cấp trên trả lại mà giao thêm việc xuống, nghĩa là đã bắt tay làm phần bổ sung —
+        // tương đương báo cáo tiến độ ở việc tự làm. Vẫn đi qua bảng vòng đời.
+        else if (cha.StatusCode == TrangThaiNhiemVu.YeuCauBoSung
+                 && TrangThaiNhiemVu.ChuyenDuoc(cha.StatusCode, TrangThaiNhiemVu.DangThucHien))
+        {
+            cha.StatusCode = TrangThaiNhiemVu.DangThucHien;
+            cha.UpdatedAt = DateTime.Now;
         }
 
         _db.Tasks.Add(con);
